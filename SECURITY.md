@@ -24,3 +24,5 @@ The MCP server is a local desktop integration, not an authenticated network serv
 - Read absolute PDF and DXF paths available to the Windows account running the server.
 
 Only expose this server to MCP clients you trust. Review model changes in SolidWorks before saving or releasing them, especially for automated/agent-driven workflows.
+
+For details on data sent to MCP clients, possible AI-provider access, and local files and logs, see [PRIVACY.md](PRIVACY.md).
