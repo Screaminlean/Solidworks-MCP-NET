@@ -1,0 +1,222 @@
+# Solidworks-MCP-NET
+
+A C#/.NET MCP server that drives SolidWorks through COM over stdio. Create and inspect parts and assemblies, build sketches and features, and read engineering drawings.
+
+The server uses MCP over standard input/output and is not tied to Claude. Other MCP clients can use it if they support stdio servers on Windows; the `.mcpb` extension and plugin zip are Claude-specific packages.
+
+**Live-verified against SolidWorks 2026 revision 34.0.0.5070.** The server initialized over stdio and discovered all 40 tools; a temporary part was created and closed without saving; a 100 x 50 x 10 mm rectangle extrusion completed, and `get_model_summary` reported one body, the expected dimensions and volume, and no feature errors. This verifies a representative workflow, not every tool or parameter combination. Key SolidWorks integration findings: the built-in `dynamic` COM binder fails with `TYPE_E_ELEMENTNOTFOUND` on every call, so `Services/ComDispatch.cs` uses `InvokeMember`/IDispatch directly; `FeatureFillet3` requires 14 arguments; `SaveAs` `ExportData` is passed as `DispatchWrapper(null)`.
+
+Note: `select_edge` / `create_sketch_on_face` take model-space points and `SelectByID2("EDGE")` is strict. Templates differ in axis orientation (e.g. a Z-up template makes "Front Plane" extrude along X), so check `list_features`/geometry before choosing points.
+
+## Requirements
+
+- Windows 10/11, SolidWorks 2021 SP4 or newer, installed and licensed (tested on 2026 SP4.1)
+- .NET SDK 11 (`net11.0`)
+- NuGet dependencies: `ModelContextProtocol` 2.4.1, `Microsoft.Extensions.Hosting` 11.0.0, `PdfPig` 0.1.16, and `PDFtoImage` 5.4.0
+- No SolidWorks interop DLLs: all COM calls are late-bound via `dynamic`
+
+## Build and register
+
+```powershell
+dotnet build Solidworks-MCP-NET/Solidworks-MCP-NET.csproj
+```
+
+Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "solidworks": {
+      "command": "dotnet",
+      "args": ["run", "--project", "C:\\path\\to\\Solidworks-MCP-NET\\Solidworks-MCP-NET\\Solidworks-MCP-NET.csproj"]
+    }
+  }
+}
+```
+
+Claude Code: `claude mcp add solidworks -- dotnet run --project <path-to-csproj>`
+
+### Example: Visual Studio Code with GitHub Copilot
+
+VS Code's Copilot agent can launch this as a local stdio MCP server. Add this to a workspace-root `.mcp.json` (replace the project path with the absolute path on your machine):
+
+```json
+{
+  "mcpServers": {
+    "solidworks": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["run", "--project", "C:\\path\\to\\Solidworks-MCP-NET\\Solidworks-MCP-NET\\Solidworks-MCP-NET.csproj"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+Open the workspace in VS Code, select the Copilot agent, then use **Chat: Open Customizations** → **MCP Servers** to configure or enable the workspace server. Review and approve the local server trust prompt. The source-run example requires the .NET SDK; alternatively, use the published Windows executable by setting `command` to its full path and `args` to `[]`. See the [VS Code MCP server guide](https://code.visualstudio.com/docs/agent-customization/mcp-servers) for configuration scope and current setup options.
+
+Logs go to stderr (stdout is the MCP channel, so never `Console.WriteLine` in tools).
+
+## Layout
+
+```
+Solidworks-MCP-NET/
+  Program.cs                 host + stdio MCP transport, WithToolsFromAssembly()
+  Services/
+    SolidWorksSession.cs     singleton-style COM connection (Activator.CreateInstance on SldWorks.Application), lock-serialised
+    Units.cs                 unit -> metres conversion, default unit
+    Reply.cs                 "[SUCCESS] ..." / "[ERROR] ..." text output
+  Tools/
+    DocumentTools.cs         connect, new/open/save/close, info, list, set_units
+    SketchTools.cs           sketch creation/closing/status, draw_*
+    FeatureTools.cs          extrude, cut, select_edge, fillet, chamfer, list_features
+```
+
+`SolidWorksSession` is registered as a singleton in `Program.cs` and injected into each tool class.
+
+## Packaging (.mcpb extension and plugin zip)
+
+```powershell
+dotnet publish Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -c Release
+```
+
+Publish builds a self-contained win-x64 single-file exe (no .NET install needed on the target machine), then the `PackageBundles` target in the csproj runs `build-packages.ps1`, which writes to `publish/`:
+
+- `solidworks-mcp-net-<version>.mcpb`: Claude Desktop extension (`extension/manifest.json`)
+- `solidworks-mcp-net-plugin-<version>.zip`: Claude plugin, **skill only** (`plugin/.claude-plugin/plugin.json`, `plugin/skills/solidworks-modeling/SKILL.md`). It deliberately has no `.mcp.json`/server: the server comes from the extension, and a second copy would register two servers.
+- `<name>-<version>.exe` (for example `solidworks-mcp-net-1.0.0.exe`) and `icon.png`: loose copies for the manual install
+- `README.md` and `README.pdf`: the end-user install guide, generated from `docs/README.md` (the PDF is rendered with Edge or Chrome headless; a warning is printed if neither is installed)
+
+**Only the csproj needs editing for releases**: `Var-Version`, `Var-Title`, `Description` and `Authors` are stamped into the manifest, `plugin.json` and `docs/README.md` (placeholders `__VERSION__`, `__NAME__`, `__TITLE__`, `__DESCRIPTION__`, `__AUTHOR__`; do not hard-code them). The exe, icon and `server/` folder are added at pack time. Edit the end-user text in `docs/README.md`, never in `publish/` (git-ignored, overwritten on every publish). Skip packing with `-p:SkipPackageBundles=true`. When adding or renaming a tool, update the `tools` list in `extension/manifest.json`.
+
+## Implemented features
+
+The checklist below reflects the current implementation. Future work can be added here as unchecked items.
+
+### SolidWorks and documents
+
+- [x] Connect to or launch SolidWorks and report installation information (`connect_solidworks`, `get_solidworks_info`).
+- [x] Create part and assembly documents; open, save, and close documents; inspect active-document details and list open documents (`create_new_part`, `create_new_assembly`, `open_document`, `save_document`, `close_document`, `get_document_info`, `list_open_documents`).
+- [x] Set default length units (`set_units`).
+
+### Sketches and constraints
+
+- [x] Create sketches on standard planes or model faces, close sketches, and inspect sketch status and orientation (`create_sketch`, `create_sketch_on_face`, `close_sketch`, `get_sketch_status`, `get_sketch_orientation`).
+- [x] Draw lines, circles, rectangles, arcs, polygons, slots, rounded rectangles, or batches of shapes (`draw_line`, `draw_circle`, `draw_rectangle`, `draw_arc`, `draw_polygon`, `draw_slot`, `draw_rounded_rectangle`, `draw_shapes`).
+- [x] Add driving dimensions and relations, fully define a sketch, and check definition status (`fully_define_sketch`, `check_sketches`).
+
+### Features and model inspection
+
+- [x] Extrude sketches and create blind or through-all cuts (`extrude_sketch`, `cut_extrude`).
+- [x] Select edges by model-space point and apply fillets or chamfers (`select_edge`, `fillet_edges`, `chamfer_edges`).
+- [x] List model features and retrieve body geometry, model summary, and a standard-view image (`list_features`, `get_geometry`, `get_model_summary`, `get_view`).
+- [x] List SolidWorks materials and assign a material to a part (`list_materials`, `set_material`).
+
+### Drawing import and export
+
+- [x] Parse ASCII DXF files and report entities, layers, units, bounds, and contours (`read_dxf`).
+- [x] Convert DXF geometry to a sketch, recognizing common profile shapes (`dxf_to_sketch`).
+- [x] Export a selected part outline or drawing to DXF/DWG (`export_dxf`).
+- [x] Read PDF drawings as extracted text and rendered page images, including zoomed regions (`read_pdf`).
+
+### MCP guidance and packaging
+
+- [x] Provide the `modeling_strategy` prompt and server instructions from the shared modeling guide.
+- [x] Package a self-contained Windows executable as a Claude Desktop extension and a skill plugin.
+
+### Planned features
+
+- [ ] Add sheet-metal modeling tools so the AI can create parts using sheet-metal features when it determines that approach is appropriate.
+- [ ] Create SolidWorks drawings from a model, including drawing views and documentation elements.
+- [ ] Provide tools to modify existing parts, including editing existing sketches and their geometry or dimensions.
+
+## Tools (40)
+
+- **Failures are MCP errors.** Tool failures throw `McpException` (via `Reply.Do`), so the reply has `isError: true`. Plain "[ERROR] ..." text would look like a success to the client.
+- **Shape tools.** `draw_slot` (centre, `pitch` = distance between end-arc centres, `radius`, `orientation`), `draw_rounded_rectangle` (`radius`, or `radius_bl/_br/_tr/_tl`) and `draw_shapes` (a list of `{type, ...}` shapes in ONE call, up to 200). The rebuilt Tote Crane plate is one `draw_shapes` call. Shapes are plain lines and arcs drawn with inference off (`AddToDB`).
+- **Dimensions and constraints.** The shape tools (circle, rectangle, slot, rounded rectangle, and `draw_shapes`) add relations (horizontal, vertical, tangent, equal radii, coincident with the origin) and driving dimensions (size, and position from the sketch origin) by default (`constrain=false` turns it off), so sketches come out fully defined (`Tools/SketchConstraints.cs`, recipes in `Tools/SketchShapes.cs`). Lines, arcs and polygons are settled by `fully_define_sketch` (SolidWorks' `FullyDefineSketch`; `draw_shapes` calls it when needed). Draw, extrude and cut replies report `sketch_definition`; `check_sketches` and `get_model_summary` (`sketches_not_fully_defined`) report it for the whole part. Findings from testing on 2026: `FullyDefineSketch` alone does not dimension from the origin and will not tie a corner at 0,0 to it, the "equal" relation is `sgSAMELENGTH` (not `sgEQUAL`), the sketch status is only reliable on a later call (not straight after drawing in the same call), and `EditRebuild3` exits the sketch.
+- **Cheap verification.** `get_model_summary` (per-body size, volume, area, mass, centre of mass, face/edge counts, features in error) and `get_view` (PNG of a standard view, `SaveBMP` converted with SkiaSharp).
+- **`modeling_strategy` MCP prompt and server instructions.** The text is `plugin/skills/solidworks-modeling/SKILL.md`, embedded in the exe, so the plugin skill and the prompt are one file. Edit only that file.
+
+`read_pdf` (`path, pages="1", dpi=150, region?, include_images=true, include_text=true`) returns page text (PdfPig) and rendered PNG pages (PDFium via PDFtoImage) so Claude can read an engineering drawing and rebuild it. Absolute `.pdf` path on this machine, max 5 pages and 100 MB per call, images capped at 2000 px; `region="x,y,w,h"` (fractions of the page from top-left) zooms in so dimensions on large sheets stay legible. Native libraries are embedded in the published exe (`IncludeNativeLibrariesForSelfExtract`), so first start extracts them once.
+
+`get_geometry` (`include_edges=true, include_faces=true, unit`) returns body bounding box, faces and edges with a `point` on each; use it before `create_sketch_on_face` / `select_edge`.
+
+All lengths are converted to metres before COM calls. `unit` is optional everywhere (default `mm`, change with `set_units`).
+
+| Tool | Parameters (defaults) | SolidWorks API |
+|---|---|---|
+| `connect_solidworks` | - | `CreateInstance(SldWorks.Application)`, `Visible=true` |
+| `get_solidworks_info` | - | registry lookup of COM server path |
+| `create_new_part` / `create_new_assembly` | - | `NewDocument(template,0,0,0)`, `ShowNamedView2("*Isometric",7)`, `ViewZoomtofit2` |
+| `open_document` | `filepath` | `OpenDoc6` (type from extension) |
+| `save_document` | `filepath?` | `Extension.SaveAs` or `Save3` |
+| `close_document` | `save=false` | `Save3`, `CloseDoc(title)` |
+| `get_document_info` | - | `GetTitle`, `GetPathName`, `GetType` |
+| `list_open_documents` | - | `GetFirstDocument` / `GetNext` |
+| `set_units` | `unit` (mm, cm, m, inch, ft) | in-memory only |
+| `create_sketch` | `plane=Front` (Front/Top/Right) | `SelectByID2(.. "PLANE")`, `SketchManager.InsertSketch(true)` |
+| `create_sketch_on_face` | `x=0,y=0,z=0,unit` | `SelectByID2("", "FACE", x,y,z)`, `InsertSketch` |
+| `close_sketch` | - | `InsertSketch(true)` if `ActiveSketch != null` |
+| `get_sketch_status` | - | walks feature tree for `ProfileFeature` / `Extrusion`; active sketch `GetConstrainedStatus` and dimension count |
+| `get_sketch_orientation` | `unit` | `ISketch.ModelToSketchTransform` (columns of the rotation = sketch axes in model space) |
+| `list_materials` | `filter?, limit=50, database?` | reads the `.sldmat` XML files under `lang\english\sldmaterials` next to the install |
+| `set_material` | `material, database?` | `IPartDoc.SetMaterialPropertyName2(config, database, name)` then `ForceRebuild3`; `get_model_summary` reads it back with `GetMaterialPropertyName2` |
+| `read_dxf` | `path, unit, max_entities=300` | none: ASCII DXF parser (LINE, ARC, CIRCLE, LWPOLYLINE, POLYLINE with bulges); reports units from `$INSUNITS`, layers, bbox, closed contours (end-point chaining) |
+| `dxf_to_sketch` | `path, origin=corner, constrain=true` | `read_dxf` parser, contours recognised as rectangle / rounded rectangle (quarter arcs at the bbox corners) / slot (2 parallel lines + 2 semicircles) / circle and drawn with the `SketchShapes` recipes; the rest as lines and arcs + `FullyDefineSketch` |
+| `export_dxf` | `filepath, x?, y?, z?, unit, overwrite=false` | part: select largest planar face (or the one at x,y,z), `IPartDoc.ExportToDWG2(.., swExportToDWG_ExportSelectedFacesOrLoops, ..)`; drawing: `Extension.SaveAs`; reads the DXF back |
+| `fully_define_sketch` | `dimensions=true` | `SketchManager.FullyDefineSketch` (origin baseline), `MergePoints`, origin coincident |
+| `check_sketches` | - | `ISketch.GetConstrainedStatus` per `ProfileFeature` |
+| `draw_line` | `x1=0,y1=0,x2=100,y2=0` | `CreateLine` |
+| `draw_circle` | `x=0,y=0,radius=25` | `CreateCircle` |
+| `draw_rectangle` | `x1=-50,y1=-25,x2=50,y2=25` | `CreateCornerRectangle` |
+| `draw_arc` | `cx=0,cy=0,radius=25,start_angle=0,end_angle=90` (deg, CCW) | `CreateArc` |
+| `draw_polygon` | `cx=0,cy=0,radius=25,sides=6` (3-100) | `CreatePolygon` |
+| `extrude_sketch` | `depth=10, both_directions=false` | `FeatureExtrusion2` (23 args) |
+| `cut_extrude` | `depth=10, through_all=false, both_directions=false` | `FeatureCut3` (26 args), fallback `FeatureCut4` (27) |
+| `select_edge` | `x,y,z,append=false` | `SelectByID2("", "EDGE", ...)` |
+| `fillet_edges` | `radius=2` | `FeatureFillet3(195, r, 0 x13)` on current selection |
+| `chamfer_edges` | `distance=2, angle=45` | `InsertFeatureChamfer` (8 args) on current selection |
+| `list_features` | - | `FirstFeature` / `GetNextFeature`, `GetTypeName2`, `IsSuppressed` |
+
+End-condition values used: Blind 0, ThroughAll 1, ThroughAllBoth 2, MidPlane 6.
+
+Typical flow: `connect_solidworks` -> `create_new_part` -> `create_sketch` -> `draw_*` -> `extrude_sketch` (closes the sketch itself) -> `select_edge` -> `fillet_edges`.
+
+## Implementation notes
+
+Document templates are resolved from SolidWorks' `GetUserPreferenceStringValue` (part=8, assembly=9, drawing=10), then `%ProgramData%\SOLIDWORKS\SOLIDWORKS 20xx\templates`, then SolidWorks' default template. Feature calls use explicit API signatures; `cut_extrude` falls back from `FeatureCut3` to `FeatureCut4`.
+
+## Test checklist
+
+Run on the SolidWorks machine, in order. Fix the first failure before continuing.
+
+1. **Starts and lists tools**: `dotnet run`, then confirm the client sees all 40 tools.
+2. **`connect_solidworks`**: SolidWorks attaches/launches, returns revision. If `GetTypeFromProgID` returns null, the COM class isn't registered.
+3. **`get_solidworks_info`**: returns an exe path.
+4. **`create_new_part`**: new part opens in isometric view. Check template resolution if it fails.
+5. **`create_sketch` (Front) -> `draw_rectangle` -> `extrude_sketch`**: the key path. If extrude throws, check the `FeatureExtrusion2` argument count and types against the SolidWorks API help for your release.
+6. **`draw_circle`, `draw_line`, `draw_arc`, `draw_polygon`**: each returns success inside an open sketch; errors if none open.
+7. **`create_sketch_on_face` -> `draw_circle` -> `cut_extrude`** (blind, then `through_all`).
+8. **`select_edge` -> `fillet_edges`**, then **`select_edge` -> `chamfer_edges`**. Select a remaining sharp edge for the chamfer: tangent edges where the fillet meets the adjacent faces failed to chamfer in SolidWorks 2026 revision 34.0.0.5070. If a chamfer fails, check the selection, geometry, distance and angle.
+9. **`save_document`** (with and without path), **`open_document`**, **`close_document`**, **`list_open_documents`**, **`get_document_info`**.
+10. **`list_features`, `get_sketch_status`**: counts match the feature tree.
+
+### Known risk areas
+
+| Area | Risk | Fallback |
+|---|---|---|
+| `OpenDoc6`, `Extension.SaveAs`, `Save3` take `ref int` | `dynamic` by-ref over IDispatch may fail with a binder/type error | Switch these calls to typed interop (`SolidWorks.Interop.sldworks`) or call via `InvokeMember` with `ParameterModifier` |
+| `SelectByID2` null `Callout` | passed as `new DispatchWrapper(null)`; may need `Type.Missing` or `null` | try the alternatives |
+| Feature API signatures | argument count differs across SolidWorks versions | adjust arg lists; consider `FeatureExtrusion3` |
+| Threading | MCP tool calls run on thread-pool (MTA) threads; SolidWorks is STA out-of-proc | if flaky, run all COM on one dedicated STA thread inside `SolidWorksSession.Run` |
+| Returned `dynamic` null checks | `f is not null` on COM objects returning null | should work; if loops never end, check `GetNextFeature` result handling |
+| `Save3` option value | passes `1` (silent) | use `0` if saves are rejected |
+
+If typed interop is preferred long-term: reference `SolidWorks.Interop.sldworks.dll` and `SolidWorks.Interop.swconst.dll` from `<SW install>\api\redist` (set Embed Interop Types as needed) and replace `dynamic` with `SldWorks`, `ModelDoc2`, etc.
+
+## Contributing, security and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for build, validation and COM conventions. Report suspected vulnerabilities privately under [SECURITY.md](SECURITY.md).
+
+This project is licensed under the MIT License. SolidWorks is a registered trademark of Dassault Systèmes; this project is independent and is not affiliated with or endorsed by Dassault Systèmes.

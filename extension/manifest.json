@@ -1,0 +1,69 @@
+{
+  "manifest_version": "0.2",
+  "name": "__NAME__",
+  "display_name": "SolidWorks (.NET)",
+  "version": "__VERSION__",
+  "description": "__DESCRIPTION__",
+  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, draw lines, circles, rectangles, arcs and polygons, extrude and cut, fillet and chamfer edges, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
+  "author": {
+    "name": "__AUTHOR__"
+  },
+  "license": "MIT",
+  "keywords": ["solidworks", "cad", "3d", "mechanical", "com", "windows"],
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/Solidworks-MCP-NET.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/Solidworks-MCP-NET.exe",
+      "args": [],
+      "env": {}
+    }
+  },
+  "tools": [
+    { "name": "connect_solidworks", "description": "Connect to SolidWorks. Launches it if not running." },
+    { "name": "get_solidworks_info", "description": "Get SolidWorks installation information." },
+    { "name": "create_new_part", "description": "Create a new part document." },
+    { "name": "create_new_assembly", "description": "Create a new assembly document." },
+    { "name": "open_document", "description": "Open an existing SolidWorks document." },
+    { "name": "save_document", "description": "Save the active document, optionally to a new path." },
+    { "name": "close_document", "description": "Close the active document." },
+    { "name": "get_document_info", "description": "Get information about the active document." },
+    { "name": "list_open_documents", "description": "List all open documents." },
+    { "name": "set_units", "description": "Set the default unit for dimensions (mm, inch, m, cm, ft)." },
+    { "name": "create_sketch", "description": "Create a new sketch on the Front, Top or Right plane." },
+    { "name": "create_sketch_on_face", "description": "Create a new sketch on a body face picked by a 3D point on it." },
+    { "name": "close_sketch", "description": "Close the active sketch." },
+    { "name": "get_sketch_status", "description": "Get diagnostic info about the active sketch (including how well defined it is) and the feature tree." },
+    { "name": "get_sketch_orientation", "description": "Report how the active sketch axes lie in the model (x axis, y axis, normal, origin) to convert model positions to sketch coordinates." },
+    { "name": "list_materials", "description": "List materials in the SolidWorks material databases, optionally filtered by text." },
+    { "name": "set_material", "description": "Assign a material to the active part so density and mass are correct." },
+    { "name": "fully_define_sketch", "description": "Add relations and driving dimensions until the active sketch is fully defined." },
+    { "name": "check_sketches", "description": "List every sketch with its definition status (fully, under or over defined) and dimension count." },
+    { "name": "draw_line", "description": "Draw a line in the active sketch." },
+    { "name": "draw_circle", "description": "Draw a circle, dimensioned by diameter and centre position." },
+    { "name": "draw_rectangle", "description": "Draw a rectangle, dimensioned by width, height and corner position." },
+    { "name": "draw_arc", "description": "Draw a counter-clockwise arc by center, radius and start/end angles." },
+    { "name": "draw_polygon", "description": "Draw a regular polygon (3-100 sides)." },
+    { "name": "extrude_sketch", "description": "Boss-extrude the active sketch." },
+    { "name": "cut_extrude", "description": "Cut-extrude to remove material (blind or through all)." },
+    { "name": "select_edge", "description": "Select an edge by a 3D point on it (before fillet or chamfer)." },
+    { "name": "fillet_edges", "description": "Fillet the currently selected edges." },
+    { "name": "chamfer_edges", "description": "Angle-distance chamfer on the currently selected edges. Tangent fillet boundaries may not support a chamfer." },
+    { "name": "list_features", "description": "List all features in the model." },
+    { "name": "get_geometry", "description": "Report body bounding box, faces and edges with on-surface points, in model-space coordinates." },
+    { "name": "draw_slot", "description": "Draw a slot (two lines and two semicircular ends) by centre, pitch and radius." },
+    { "name": "draw_rounded_rectangle", "description": "Draw a rectangle with one radius for all corners or a radius per corner." },
+    { "name": "draw_shapes", "description": "Draw many sketch shapes (lines, circles, rectangles, arcs, polygons, slots, rounded rectangles) in one call." },
+    { "name": "get_model_summary", "description": "Bodies with size, volume, surface area, mass, face and edge counts, plus features in error." },
+    { "name": "get_view", "description": "PNG screenshot of the active model from a standard view." },
+    { "name": "read_dxf", "description": "Read a DXF file: exact lines, arcs, circles, units, layers, bounding box and closed contours. No SolidWorks needed." },
+    { "name": "dxf_to_sketch", "description": "Draw a DXF into the active sketch as a fully dimensioned sketch, recognising rectangles, rounded rectangles, slots and circles." },
+    { "name": "export_dxf", "description": "Export the active part (a planar face outline) or drawing to a .dxf or .dwg file." },
+    { "name": "read_pdf", "description": "Read a PDF drawing: page text plus rendered page images, with an optional zoom region for dimensions on large sheets." }
+  ],
+  "tools_generated": false,
+  "compatibility": {
+    "platforms": ["win32"]
+  }
+}

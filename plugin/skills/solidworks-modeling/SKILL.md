@@ -1,0 +1,70 @@
+---
+name: solidworks-modeling
+description: Model parts in a running SolidWorks through the solidworks MCP tools. Use when the user asks to create, sketch, extrude, cut, fillet or chamfer a part, to rebuild a part from a PDF drawing, or to inspect an open SolidWorks model.
+---
+
+# SolidWorks modeling
+
+Drives SolidWorks 2021 SP4 or newer on the same Windows machine through the `solidworks` MCP server. This guide is also served by the server itself as the `modeling_strategy` prompt, so it applies with or without the plugin.
+
+## Workflow
+
+1. `connect_solidworks`, then `create_new_part` (or `open_document`). Before editing an existing model, `list_open_documents` and `get_model_summary` to see what is there.
+2. Build feature by feature, the way a SolidWorks user would: a simple base profile (usually `draw_rectangle` or `draw_circle`) on a reference plane, `extrude_sketch`, then fillets and chamfers on the edges, then a sketch on a face for holes and slots and `cut_extrude`. Each feature stays small, editable and named in the tree. Extrude closes the sketch itself.
+3. For cuts on a face: `get_geometry`, then `create_sketch_on_face` with a face `point`, draw, `cut_extrude`.
+4. For fillets and chamfers: `get_geometry`, `select_edge` with an edge `point` (use `append=true` for more edges), then `fillet_edges` or `chamfer_edges`.
+5. Assign the material if the user names one or the drawing specifies it: `list_materials` (filter, for example "6061") then `set_material` with the exact name. Mass in `get_model_summary` is only meaningful after this.
+6. Confirm the sketches are fully defined (`check_sketches`), verify the geometry (see below), then `save_document` with a full path to keep the result.
+
+## Drawing the profile
+
+- Default: simple base profile, extrude, fillet the edges (rounded corners are Fillet features, not sketch arcs), then holes and slots as a Cut-Extrude from a sketch on the face (`create_sketch_on_face`, then `cut_extrude` with `through_all=true` for through holes). Fillet corners of different radii in separate `select_edge`/`fillet_edges` passes.
+- Only when the outline cannot be made from a rectangle plus fillets/chamfers (for example a profile with slots or arcs along its edge), put the whole profile in one sketch with `draw_shapes`; a single `extrude_sketch` turns nested contours into holes.
+- Prefer the shape tools to hand-built lines and arcs: `draw_rounded_rectangle` (one radius, or `radius_bl/_br/_tr/_tl` per corner), `draw_slot` (`pitch` is the distance between the end-arc centres, so the length is `pitch + 2 * radius`), `draw_circle`, `draw_rectangle`, `draw_polygon`.
+- Use `draw_shapes` to draw many shapes in ONE call: a list of `{type, ...fields}` using the same field names as the `draw_*` tools. A plate with a rounded outline, two holes and two slots is one call.
+- `draw_arc` runs counter-clockwise from `start_angle` to `end_angle` (degrees).
+- Put the sketch origin at a corner of the part (x and y of 0) unless the drawing says otherwise, so the drawing's dimensions can be used as given.
+- Choose the sketch plane so the extrude goes the way you want. In a Z-up template "Top" gives a flat plate with thickness along Z; check the bounding box from `get_geometry`.
+
+## Dimensions and constraints
+
+Every sketch should be fully defined: all geometry has relations and driving dimensions, so the part can be edited by changing a dimension and its dimensions can be shown on a drawing. The shape tools do this for you.
+
+- `draw_circle`, `draw_rectangle`, `draw_slot`, `draw_rounded_rectangle` and `draw_shapes` add relations (horizontal, vertical, tangent, equal radii) and driving dimensions (size, radius or diameter, and position from the sketch origin) by default. Pass `constrain=false` only for scratch geometry.
+- `draw_line`, `draw_arc` and `draw_polygon` are not dimensioned on their own. `draw_shapes` settles them automatically; after separate `draw_line`/`draw_arc`/`draw_polygon` calls, call `fully_define_sketch` before extruding.
+- Every draw reply and every `extrude_sketch`/`cut_extrude` reply reports `sketch_definition` (`fully_defined`, `under_defined` or `over_defined`). Fix anything that is not `fully_defined` before moving on. Do not extrude an under-defined sketch unless it is deliberate.
+- `check_sketches` lists every sketch with its definition and dimension count; `get_model_summary` lists `sketches_not_fully_defined`. Use them as the final check.
+- Dimensions are measured from the sketch origin, so put the origin at a datum the drawing dimensions from (usually a corner of the part, or its centre if the drawing is symmetric). Coordinates that are exactly 0 become relations (coincident with the origin, or aligned to an axis) instead of zero-length dimensions.
+
+## Verify
+
+- `get_model_summary` after building: it returns the material, size, volume, surface area, mass, face and edge counts, any feature in error and any sketch that is not fully defined. Compare the size and volume with the drawing (for example plate area minus corner, hole and slot areas, times thickness). This is far cheaper than a picture.
+- `get_view` for one visual check at the end, normally Top then Isometric, compared with the drawing. Skip intermediate pictures to save tokens.
+- Failed calls come back as errors (`isError`). Read the message, fix the cause, and call `get_sketch_status` or `list_features` if the state is unclear.
+
+## Rebuilding a part from a PDF drawing
+
+When the user gives a PDF drawing (or asks you to reverse engineer one), use `read_pdf` with its absolute path. Attached PDFs in the chat are not visible to the SolidWorks tools, so ask for the file path if you only have an attachment.
+
+1. `read_pdf` page 1 first. Note the sheet size, the views (front, top, side, section, isometric), the units, the scale and the title block. The text layer gives exact numbers when present; scanned drawings have none, so rely on the image.
+2. On a large sheet the image is downscaled and small text blurs. Call `read_pdf` again with `region` (for example `"0,0,0.5,0.5"` is the top-left quarter) to read dimensions, tolerances and notes at full sharpness. Cover every view before modelling.
+3. Write down the feature plan before touching SolidWorks: base profile and its plane, extrude depth, then each hole, pocket, fillet and chamfer with its dimensions and position. State any assumption (hidden lines, missing dimensions, symmetry, mirrored corners) to the user.
+4. Model it with the workflow above.
+5. Verify with `get_model_summary`, then one `get_view`, and report what matches and what was assumed.
+6. Dimensions in inches or with tolerances: pass the right `unit`, and model to nominal size unless told otherwise.
+
+## Rebuilding a part from a DXF, and exporting DXF/DWG
+
+- `read_dxf` with the absolute path of a `.dxf` returns exact geometry (lines, arcs, circles, polylines with coordinates), units, layers, bounding box and the closed contours it forms (for example one outline plus the holes and slots inside it). Prefer it to `read_pdf` whenever a DXF exists: no dimensions to read off an image. It needs no SolidWorks. A `.dwg` cannot be read directly; ask for a DXF, or open it in SolidWorks and `export_dxf` it.
+- To build straight from a DXF: `create_sketch` (or `create_sketch_on_face`), then `dxf_to_sketch` with the path. It draws the contours into the sketch fully dimensioned: rectangles, rounded rectangles, slots and circles get the same relations and dimensions as the `draw_*` tools, other lines and arcs are drawn as they are and defined with `fully_define_sketch`. `origin` is `corner` (default, lower-left of the drawing), `center` or `dxf`. Then `extrude_sketch` (the outline becomes the body, inner contours become holes). This gives a one-sketch part; if the user wants a feature-by-feature part (base, fillets, hole cuts), use `read_dxf` to plan it and build it with the normal workflow instead.
+- Plan from the contours: the largest closed contour is the outline; a closed contour of one circle is a hole; 2 lines + 2 arcs with equal radii is a slot (`pitch` = centre distance of the end arcs); arcs in the outline corners are fillets. DXF positions are relative to the DXF origin, which is often the centre of the part; convert to the sketch origin you want. Then model it feature by feature as above and compare with `get_model_summary`.
+- `export_dxf` writes the active part (largest planar face by default, or the face at `x,y,z`) or drawing to a `.dxf`/`.dwg` for laser cutting or CAM. It never overwrites unless `overwrite=true`, and it reads the DXF back and reports the entity counts and size. DXF coordinates are in the model's axes (the part origin), not centred; do not write to a shared drive without the user asking.
+
+## Rules
+
+- **Never guess model-space coordinates.** Axis orientation depends on the template: in a Z-up template "Front Plane" extrudes along X. Call `get_geometry` and use the returned `point` values for `create_sketch_on_face` and `select_edge`.
+- Sketch coordinates for `draw_*` are 2D, on the active sketch plane, with the origin at the plane origin. The sketch axes do not always match the model axes (on the Top plane of a Z-up template sketch x is model Y and sketch y is model -X). After `create_sketch` or `create_sketch_on_face`, call `get_sketch_orientation` and convert model positions with `x = dot(point - origin, sketch_x_axis)` and `y = dot(point - origin, sketch_y_axis)`. A sketch on a top face (normal +Z) of this template has x = model X and y = model Y, origin at the face height.
+- Lengths use the default unit (mm) unless `unit` is passed or `set_units` was called. Angles are in degrees.
+- A sketch must be a closed profile to extrude. If extrude or cut fails, check with `get_sketch_status`.
+- Only one SolidWorks operation runs at a time. Call tools one after another, not in parallel.
+- `save_document` without a path fails on a never-saved document; give a full path the first time.

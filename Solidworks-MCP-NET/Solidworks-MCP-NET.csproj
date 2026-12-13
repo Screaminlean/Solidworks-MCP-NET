@@ -1,0 +1,71 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Solidworks_MCP_NET</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- Keep the .pdb out of the publish folder (debug builds still produce it in bin\) -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+
+    <!-- Variables -->
+    <!--Keep version as 3 parts: major.minor.patch, no build or revision numbers-->
+    <!--Update this version whenever the server or plugin changes-->
+    <Var-Version>1.0.0</Var-Version>
+    <Var-Title>Solidworks-MCP-NET</Var-Title>
+
+    <!-- Basic Assembly Metadata -->
+    <Title>$(Var-Title)</Title>
+    <Product>$(Var-Title)</Product>
+    <AssemblyName>$(Var-Title)</AssemblyName>
+    <AssemblyTitle>$(Var-Title)</AssemblyTitle>
+    <!-- Plain text only (no quotes): stamped into the extension manifest and plugin.json on publish -->
+    <Description>Drive SolidWorks (2021 SP4 or newer) from an MCP client: create parts, sketch, extrude, cut, fillet, chamfer and inspect geometry.</Description>
+    <Company>Screaminlean</Company>
+    <Authors>Screaminlean</Authors>
+    <Copyright>Copyright © 2026 Screaminlean</Copyright>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
+    <NeutralLanguage>en-US</NeutralLanguage>
+    <!-- Versioning -->
+    <Version>$(Var-Version)</Version>
+    <AssemblyVersion>$(Var-Version)</AssemblyVersion>
+    <FileVersion>$(Var-Version)</FileVersion>
+    <InformationalVersion>$(Var-Version)</InformationalVersion>
+  </PropertyGroup>
+
+  <!-- Publishing produces a self-contained single-file exe, so the target machine needs no .NET install -->
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <!-- pdfium and SkiaSharp native DLLs (read_pdf) must be inside the single exe: only the exe is packaged -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <!-- After "dotnet publish" (or VS Publish): stamp Version/Title/Description/Authors from this file into the
+       extension manifest and plugin.json, then write the .mcpb and plugin .zip to <repo>\publish.
+       Skip with -p:SkipPackageBundles=true. -->
+  <Target Name="PackageBundles" AfterTargets="Publish" Condition="'$(SkipPackageBundles)' != 'true'">
+    <PropertyGroup>
+      <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..'))\</RepoRoot>
+      <BundleExe>$([System.IO.Path]::GetFullPath('$(PublishDir)'))$(AssemblyName).exe</BundleExe>
+    </PropertyGroup>
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)build-packages.ps1&quot; -ExePath &quot;$(BundleExe)&quot; -IconPath &quot;$(MSBuildProjectDirectory)\icon.png&quot; -Version &quot;$(Version)&quot; -Name &quot;$(AssemblyName)&quot; -Description &quot;$(Description)&quot; -Author &quot;$(Authors)&quot; -OutDir &quot;$(RepoRoot)publish&quot;" />
+  </Target>
+
+  <ItemGroup>
+    <!-- The plugin skill doubles as the server's modeling_strategy prompt: one source of truth, embedded in the exe -->
+    <EmbeddedResource Include="..\plugin\skills\solidworks-modeling\SKILL.md" LogicalName="modeling-guide.md" Link="Prompts\SKILL.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
+    <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="PDFtoImage" Version="5.4.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "solidworks": {
+      "command": "dotnet",
+      "args": ["run", "--project", "Solidworks-MCP-NET/Solidworks-MCP-NET.csproj", "--nologo", "-v", "q"]
+    }
+  }
+}

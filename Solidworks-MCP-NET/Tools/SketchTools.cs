@@ -1,0 +1,268 @@
+﻿using System.ComponentModel;
+using System.Runtime.InteropServices;
+using ModelContextProtocol.Server;
+using Solidworks_MCP_NET.Services;
+
+namespace Solidworks_MCP_NET.Tools;
+
+[McpServerToolType]
+public sealed class SketchTools(SolidWorksSession sw)
+{
+    private const string UnitDoc = "Length unit (mm, cm, m, inch, ft). Defaults to the current default unit.";
+
+    internal static bool Select(dynamic doc, string name, string type, double x = 0, double y = 0, double z = 0, bool append = false)
+        => (bool)doc.Extension.SelectByID2(name, type, x, y, z, append, 0, new DispatchWrapper(null), 0);
+
+    /// <summary>
+    /// Selects the edge/face nearest a model-space point (metres). Tries SelectByID2 first, which is view-dependent
+    /// (hidden geometry is not pickable), then falls back to walking the body topology and selecting the closest
+    /// entity within 0.5 mm, which works regardless of the current view.
+    /// </summary>
+    internal static bool SelectEntity(dynamic doc, bool edge, double x, double y, double z, bool append)
+    {
+        if (Select(doc, "", edge ? "EDGE" : "FACE", x, y, z, append)) return true;
+
+        const double Tolerance = 0.0005;
+        if (doc.GetBodies2(0, false) is not object[] bodies) return false;
+        dynamic? best = null;
+        double bestDist = Tolerance;
+        foreach (dynamic body in bodies)
+        {
+            object? items = edge ? body.GetEdges() : body.GetFaces();
+            if (items is not object[] list) continue;
+            foreach (dynamic item in list)
+            {
+                double[] p = ((Array)item.GetClosestPointOn(x, y, z)).Cast<object>().Select(Convert.ToDouble).ToArray();
+                double dist = Math.Sqrt(Math.Pow(p[0] - x, 2) + Math.Pow(p[1] - y, 2) + Math.Pow(p[2] - z, 2));
+                if (dist <= bestDist) { bestDist = dist; best = item; }
+            }
+        }
+        return best is not null && (bool)best.Select4(append, new DispatchWrapper(null));
+    }
+
+    private const string ConstrainDoc = "Add relations and driving dimensions (size, and position from the sketch origin) so the shape is fully defined (default true).";
+
+    /// <summary>How well defined the active sketch is, for tool replies.</summary>
+    internal static object Definition(DrawCtx c)
+    {
+        dynamic? sketch = c.Sm.ActiveSketch;
+        return new
+        {
+            sketch_definition = sketch is null ? null : SketchConstraints.StatusName(SketchConstraints.Status(sketch)),
+            dimensions = sketch is null ? 0 : SketchConstraints.DimensionCount((dynamic?)SketchConstraints.LastSketchFeature(c.Doc)),
+            notes = c.Notes.Count == 0 ? null : c.Notes,
+        };
+    }
+
+    private (string, object?) Draw(string what, bool constrain, Func<DrawCtx, bool> create) => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        dynamic sm = doc.SketchManager;
+        if (sm.ActiveSketch is null) throw new SwException("No active sketch. Call create_sketch first.");
+        var ctx = new DrawCtx(app, doc, sm, constrain);
+        // AddToDB bypasses sketch inference/snapping. Without it SolidWorks moves new points onto existing geometry
+        // (e.g. an arc centre snaps to a hole's x position), which distorts radii and leaves profiles open.
+        sm.AddToDB = true;
+        try
+        {
+            bool ok = SketchConstraints.WithoutDimensionPrompt((object)app, () => create(ctx));
+            if (!ok) throw new SwException($"Failed to draw {what}.");
+            return ($"Drew {what}.", (object?)Definition(ctx));
+        }
+        finally { sm.AddToDB = false; }
+    });
+
+    [McpServerTool(Name = "create_sketch"), Description("Create a new sketch on a plane. Falls back to the template's first three reference planes (Front, Top, Right order) if the plane names were renamed or localized.")]
+    public string CreateSketch([Description("Front | Top | Right")] string plane = "Front") => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        string key = plane.Trim().ToLowerInvariant();
+        string name = key switch { "top" => "Top Plane", "right" => "Right Plane", _ => "Front Plane" };
+        doc.ClearSelection2(true);
+        if (!Select(doc, name, "PLANE"))
+        {
+            // Renamed/localized planes: the default templates always order them Front, Top, Right.
+            var planes = new List<string>();
+            for (dynamic? f = doc.FirstFeature(); f is not null && planes.Count < 3; f = f.GetNextFeature())
+                if ((string)f.GetTypeName2() == "RefPlane") planes.Add((string)f.Name);
+            int idx = key switch { "top" => 1, "right" => 2, _ => 0 };
+            if (idx >= planes.Count || !Select(doc, planes[idx], "PLANE")) throw new SwException($"Could not select '{name}'.");
+            name = planes[idx];
+        }
+        doc.SketchManager.InsertSketch(true);
+        return ($"Sketch opened on {name}.", (object?)null);
+    }));
+
+    [McpServerTool(Name = "create_sketch_on_face"), Description("Create a new sketch on an existing body face, picked by a 3D point on it. Use for cut-extrude on faces instead of reference planes.")]
+    public string CreateSketchOnFace(double x = 0, double y = 0, double z = 0, [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        doc.ClearSelection2(true);
+        if (!SelectEntity(doc, false, Units.Meters(x, unit), Units.Meters(y, unit), Units.Meters(z, unit), false))
+            throw new SwException("No face found at that point.");
+        doc.SketchManager.InsertSketch(true);
+        return ("Sketch opened on face.", (object?)null);
+    }));
+
+    [McpServerTool(Name = "close_sketch"), Description("Close/exit the active sketch. Call this before extrude if sketch is still open.")]
+    public string CloseSketch() => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        bool had = doc.SketchManager.ActiveSketch is not null;
+        if (had) doc.SketchManager.InsertSketch(true);
+        return (had ? "Sketch closed." : "No active sketch.", (object?)new { had_active_sketch = had });
+    }));
+
+    [McpServerTool(Name = "get_sketch_status"), Description("Get diagnostic info: active sketch state, sketch count, sketch names in feature tree.")]
+    public string Status() => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        dynamic? active = doc.SketchManager.ActiveSketch;
+        var sketches = new List<string>();
+        int extrusions = 0, total = 0;
+        for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
+        {
+            total++;
+            string t = f.GetTypeName2();
+            if (t == "ProfileFeature") sketches.Add((string)f.Name);
+            else if (t == "Extrusion") extrusions++;
+        }
+        string? constrained = null;
+        int dims = 0;
+        if (active is not null)
+        {
+            constrained = SketchConstraints.StatusName(SketchConstraints.Status(active));
+            dims = SketchConstraints.DimensionCount((dynamic?)SketchConstraints.LastSketchFeature(doc));
+        }
+        return ("Sketch status.", (object?)new
+        {
+            has_active_sketch = active is not null,
+            active_sketch_definition = constrained, active_sketch_dimensions = active is null ? (int?)null : dims,
+            sketch_count = sketches.Count, sketches, extrusion_count = extrusions, feature_count = total,
+        });
+    }));
+
+    [McpServerTool(Name = "fully_define_sketch"), Description("Add relations and driving dimensions to the active sketch until it is fully defined (SolidWorks' Fully Define Sketch, dimensioned from the origin). Call after drawing and before extrude/cut so the part is editable and its dimensions can be shown on a drawing.")]
+    public string FullyDefine([Description("Add driving dimensions (default true). False adds relations only.")] bool dimensions = true) => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        FullyDefineResult r = SketchConstraints.FullyDefine(app, doc, doc.SketchManager, dimensions);
+        return ($"Sketch is {SketchConstraints.StatusName(r.After).Replace('_', ' ')}.",
+            (object?)new { before = SketchConstraints.StatusName(r.Before), after = SketchConstraints.StatusName(r.After), dimensions = SketchConstraints.DimensionCount((dynamic?)SketchConstraints.LastSketchFeature(doc)) });
+    }));
+
+
+    [McpServerTool(Name = "get_sketch_orientation"), Description("Report how the active sketch's 2D axes lie in the 3D model: the sketch x axis, y axis and normal as model-space unit vectors, and the sketch origin in model space. Use it after create_sketch_on_face (or on any plane) to convert a model position into sketch x/y: x = dot(point - origin, x_axis), y = dot(point - origin, y_axis).")]
+    public string SketchOrientation([Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        dynamic sketch = doc.SketchManager.ActiveSketch ?? throw new SwException("No active sketch. Call create_sketch or create_sketch_on_face first.");
+        dynamic xf = sketch.ModelToSketchTransform;
+        double[] a = ((Array)xf.ArrayData).Cast<object>().Select(Convert.ToDouble).ToArray();
+        // ArrayData is the row-vector form (sketch = model * M + t): the COLUMNS of M are the sketch axes in model space.
+        double[] xAxis = [a[0], a[3], a[6]], yAxis = [a[1], a[4], a[7]], normal = [a[2], a[5], a[8]];
+        double[] t = [a[9], a[10], a[11]];
+        // The sketch origin satisfies 0 = origin * M + t, so origin = -(M * t).
+        double[] origin = [-(a[0] * t[0] + a[1] * t[1] + a[2] * t[2]), -(a[3] * t[0] + a[4] * t[1] + a[5] * t[2]), -(a[6] * t[0] + a[7] * t[1] + a[8] * t[2])];        double k = Units.Meters(1, unit);
+        double[] R(double[] v) => v.Select(d => Math.Round(d, 6) + 0.0).ToArray();
+        double[] Len(double[] v) => v.Select(d => Math.Round(d / k, 6) + 0.0).ToArray();
+        return ("Sketch orientation in model space.", (object?)new
+        {
+            sketch_x_axis = R(xAxis), sketch_y_axis = R(yAxis), sketch_normal = R(normal),
+            sketch_origin = Len(origin), unit = Units.Label(unit),
+            note = "A sketch point (x, y) is at model origin + x * sketch_x_axis + y * sketch_y_axis.",
+        });
+    }));
+
+    [McpServerTool(Name = "check_sketches"), Description("List every sketch in the part with how well defined it is (fully_defined, under_defined, over_defined) and how many driving dimensions it has. Use it to confirm the model is fully dimensioned and constrained before finishing.")]
+    public string CheckSketches() => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        var sketches = new List<object>();
+        int notDefined = 0;
+        for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
+        {
+            if ((string)f.GetTypeName2() != "ProfileFeature") continue;
+            string def = "unknown";
+            try { def = SketchConstraints.StatusName(SketchConstraints.Status(f.GetSpecificFeature2())); } catch { /* unavailable */ }
+            if (def != "fully_defined") notDefined++;
+            sketches.Add(new { name = (string)f.Name, definition = def, dimensions = SketchConstraints.DimensionCount(f) });
+        }
+        return (notDefined == 0 ? $"All {sketches.Count} sketch(es) are fully defined." : $"{notDefined} of {sketches.Count} sketch(es) are not fully defined.",
+            (object?)new { sketch_count = sketches.Count, not_fully_defined = notDefined, sketches });
+    }));
+    [McpServerTool(Name = "draw_line"), Description("Draw a line in the active sketch. Lines are not auto-dimensioned; call fully_define_sketch when the sketch is complete.")]
+    public string Line(double x1 = 0, double y1 = 0, double x2 = 100, double y2 = 0, [Description(UnitDoc)] string? unit = null)
+        => Reply.Do(() => Draw("line", false, c => SketchShapes.Line(c, Units.Meters(x1, unit), Units.Meters(y1, unit), Units.Meters(x2, unit), Units.Meters(y2, unit))));
+
+    [McpServerTool(Name = "draw_circle"), Description("Draw a circle in the active sketch, dimensioned by diameter and by its centre position from the origin.")]
+    public string Circle(double x = 0, double y = 0, double radius = 25, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true)
+        => Reply.Do(() => Draw("circle", constrain, c => SketchShapes.Circle(c, Units.Meters(x, unit), Units.Meters(y, unit), Units.Meters(radius, unit))));
+
+    [McpServerTool(Name = "draw_rectangle"), Description("Draw a rectangle in the active sketch, dimensioned by width, height and its corner position from the origin.")]
+    public string Rectangle(double x1 = -50, double y1 = -25, double x2 = 50, double y2 = 25, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true)
+        => Reply.Do(() => Draw("rectangle", constrain, c => SketchShapes.Rectangle(c, Units.Meters(x1, unit), Units.Meters(y1, unit), Units.Meters(x2, unit), Units.Meters(y2, unit))));
+
+    [McpServerTool(Name = "draw_arc"), Description("Draw a counter-clockwise arc by center, radius and start/end angles (degrees). Arcs are not auto-dimensioned; call fully_define_sketch when the sketch is complete.")]
+    public string Arc(double cx = 0, double cy = 0, double radius = 25, double start_angle = 0, double end_angle = 90, [Description(UnitDoc)] string? unit = null)
+        => Reply.Do(() => Draw("arc", false, c => SketchShapes.Arc(c, Units.Meters(cx, unit), Units.Meters(cy, unit), Units.Meters(radius, unit), start_angle, end_angle)));
+
+    [McpServerTool(Name = "draw_polygon"), Description("Draw a regular polygon (3-100 sides). Not auto-dimensioned; call fully_define_sketch when the sketch is complete.")]
+    public string Polygon(double cx = 0, double cy = 0, double radius = 25, int sides = 6, [Description(UnitDoc)] string? unit = null)
+        => Reply.Do(() =>
+        {
+            if (sides is < 3 or > 100) throw new SwException("sides must be between 3 and 100.");
+            return Draw("polygon", false, c => SketchShapes.Polygon(c, Units.Meters(cx, unit), Units.Meters(cy, unit), Units.Meters(radius, unit), sides));
+        });
+
+    [McpServerTool(Name = "draw_slot"), Description("Draw a slot (two parallel lines closed by two semicircular ends) in the active sketch, centred on (cx, cy). pitch is the distance between the end-arc centres, so the overall length is pitch + 2 * radius and the width is 2 * radius. Dimensioned by radius, pitch and position from the origin.")]
+    public string Slot(double cx, double cy, double pitch, double radius,
+        [Description("horizontal (default) | vertical")] string orientation = "horizontal", [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true)
+        => Reply.Do(() => Draw("slot", constrain, c => SketchShapes.Slot(c, Units.Meters(cx, unit), Units.Meters(cy, unit), Units.Meters(pitch, unit), Units.Meters(radius, unit),
+            string.Equals(orientation, "vertical", StringComparison.OrdinalIgnoreCase))));
+
+    [McpServerTool(Name = "draw_rounded_rectangle"), Description("Draw a rectangle between two opposite corners with rounded corners in the active sketch. radius applies to all four corners; radius_bl/br/tr/tl override a single corner (bottom-left, bottom-right, top-right, top-left). 0 keeps a corner square. Dimensioned by width, height, corner radii and position from the origin.")]
+    public string RoundedRectangle(double x1, double y1, double x2, double y2, double radius = 0,
+        double? radius_bl = null, double? radius_br = null, double? radius_tr = null, double? radius_tl = null, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true)
+        => Reply.Do(() => Draw("rounded rectangle", constrain, c => SketchShapes.RoundedRectangle(c,
+            Units.Meters(x1, unit), Units.Meters(y1, unit), Units.Meters(x2, unit), Units.Meters(y2, unit),
+            Units.Meters(radius_bl ?? radius, unit), Units.Meters(radius_br ?? radius, unit), Units.Meters(radius_tr ?? radius, unit), Units.Meters(radius_tl ?? radius, unit))));
+
+    [McpServerTool(Name = "draw_shapes"), Description("Draw many shapes in the active sketch in ONE call (much faster than repeated draw_* calls). Each shape has a type (line, circle, rectangle, arc, polygon, slot, rounded_rectangle) and that type's fields, using the same names as the draw_* tools. Shapes are drawn in order; if one fails the call stops there and the shapes before it remain. With constrain (default) the sketch ends up fully defined: relations plus dimensions from the origin.")]
+    public string Shapes([Description("The shapes to draw, 1-200")] List<ShapeSpec> shapes, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true)
+        => Reply.Do(() => sw.Run(app =>
+    {
+        dynamic doc = sw.ActiveDoc(app);
+        dynamic sm = doc.SketchManager;
+        if (sm.ActiveSketch is null) throw new SwException("No active sketch. Call create_sketch first.");
+        if (shapes is null || shapes.Count == 0) throw new SwException("shapes is empty.");
+        if (shapes.Count > 200) throw new SwException("At most 200 shapes per call.");
+        int done = 0;
+        Func<double, double> toMeters = v => Units.Meters(v, unit);
+        var ctx = new DrawCtx(app, doc, sm, constrain);
+        sm.AddToDB = true; // bypass sketch inference, see Draw
+        try
+        {
+            SketchConstraints.WithoutDimensionPrompt((object)app, () =>
+            {
+                foreach (var s in shapes)
+                {
+                    bool ok;
+                    try { ok = s.Draw(ctx, toMeters); }
+                    catch (SwException e) { throw new SwException($"Shape {done + 1} ('{s.Type}'): {e.Message} {done} shape(s) before it were drawn."); }
+                    if (!ok) throw new SwException($"Shape {done + 1} ('{s.Type}') failed in SolidWorks. {done} shape(s) before it were drawn.");
+                    done++;
+                }
+                // Lines, arcs and polygons have no per-shape recipe: let SolidWorks' Fully Define Sketch settle them. It is not run
+                // for the other shapes because the sketch has not been re-solved yet and would still report under defined.
+                bool needsFallback = shapes.Any(s => s.Type.Trim().ToLowerInvariant() is "line" or "arc" or "polygon");
+                if (constrain && needsFallback)
+                    try { SketchConstraints.FullyDefine(app, doc, sm, true); }
+                    catch (Exception e) { ctx.Notes.Add($"fully define: {e.Message}"); }
+                return true;
+            });
+        }
+        finally { sm.AddToDB = false; }
+        return ($"Drew {done} shape(s).", (object?)new { shapes_drawn = done, definition = Definition(ctx) });
+    }));
+}

@@ -1,0 +1,48 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.dll
+*.exe
+*.pdb
+
+# Packages produced by "dotnet publish" (.mcpb extension and plugin zip)
+/publish/
+*.mcpb
+*.nupkg
+*.snupkg
+
+# Visual Studio / editors
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+launchSettings.json.user
+.vscode/
+.idea/
+*.swp
+
+# Test and diagnostics output
+TestResults/
+*.log
+*.binlog
+
+# Claude Code local state (project settings in .claude/settings.json can still be committed)
+.claude/settings.local.json
+.claude/worktrees/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# SolidWorks files created while testing
+*.sldprt
+*.sldasm
+*.slddrw
+~$*
+*.SLDPRT.bak
