@@ -126,9 +126,14 @@ The checklist below reflects the current implementation. Future work can be adde
 
 ### Planned features
 
-- [ ] Add sheet-metal modeling tools so the AI can create parts using sheet-metal features when it determines that approach is appropriate.
-- [ ] Create SolidWorks drawings from a model, including drawing views and documentation elements.
-- [ ] Provide tools to modify existing parts, including editing existing sketches and their geometry or dimensions.
+- [ ] Add sheet-metal modeling tools so the AI can create parts using sheet-metal features when it determines that approach is appropriate, including base flanges, edge flanges, conversion to sheet metal, and flat-pattern DXF export.
+- [ ] Create SolidWorks drawings from a model, including drawing views and documentation elements; investigate automated layouts and drawing verification.
+- [ ] Provide tools to modify existing parts, including inspecting and editing driving dimensions, existing sketches, and feature parameters, and suppressing features.
+- [ ] Add revolve, feature mirror, and linear and circular pattern tools.
+- [ ] Export 3D models to STEP and STL.
+- [ ] Add Hole Wizard support for standard clearance, tapped, countersunk, and counterbored holes.
+- [ ] Investigate a dedicated STA dispatcher for SolidWorks COM calls, including message pumping, object ownership, and shutdown behavior.
+- [ ] Investigate safe undo or rollback mechanisms for recovering from failed multi-step operations; verify their limits before relying on them.
 
 ## Tools (40)
 
