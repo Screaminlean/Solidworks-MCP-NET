@@ -11,10 +11,10 @@ public sealed class FeatureTools(SolidWorksSession sw)
     private const string UnitDoc = "Length unit (mm, cm, m, inch, ft). Defaults to the current default unit.";
 
     // swEndConditions_e
-    private const int Blind = 0, ThroughAll = 1, ThroughAllBoth = 2, MidPlane = 6;
+    private const int Blind = 0, ThroughAll = 1, MidPlane = 6;
 
     /// <summary>Exits sketch mode if needed and selects the most recent sketch, ready for a feature command.</summary>
-    private static string SelectLastSketch(dynamic doc)
+    internal static string SelectLastSketch(dynamic doc)
     {
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
         doc.ClearSelection2(true);
@@ -31,7 +31,7 @@ public sealed class FeatureTools(SolidWorksSession sw)
     }
 
     /// <summary>Reminder appended to a feature reply when the sketch behind it is not fully defined.</summary>
-    private static string DefinitionNote(string definition)
+    internal static string DefinitionNote(string definition)
         => definition == "fully_defined" ? "" : $" Note: the sketch is {definition.Replace('_', ' ')}; use fully_define_sketch before extruding so the part stays editable.";
 
     [McpServerTool(Name = "extrude_sketch"), Description("Extrude the active sketch (Boss-Extrude).")]
@@ -58,17 +58,21 @@ public sealed class FeatureTools(SolidWorksSession sw)
     {
         dynamic doc = sw.ActiveDoc(app);
         string definition = SelectLastSketch(doc);
-        int end = through_all ? (both_directions ? ThroughAllBoth : ThroughAll) : (both_directions ? MidPlane : Blind);
+        // Through all in both directions is two directions that are each through all: SolidWorks refuses
+        // swEndCondThroughAllBoth (9) as a single-direction end condition.
+        bool twoWay = through_all && both_directions;
+        int end = through_all ? ThroughAll : (both_directions ? MidPlane : Blind);
+        int end2 = twoWay ? ThroughAll : 0;
         double d = through_all ? 0.0 : Units.Meters(depth, unit);
         dynamic fm = doc.FeatureManager;
         dynamic? feat = fm.FeatureCut3(
-            true, false, false, end, 0, d, 0.0,
+            !twoWay, false, false, end, end2, d, 0.0,
             false, false, false, false, 0.0, 0.0,
             false, false, false, false,
             false, false, false, false, false, false,   // NormalCut, UseFeatScope, UseAutoSelect, AssemblyFeatureScope, AutoSelectComponents, PropagateFeatureToParts
             0, 0.0, false);
         feat ??= fm.FeatureCut4(
-            true, false, false, end, 0, d, 0.0,
+            !twoWay, false, false, end, end2, d, 0.0,
             false, false, false, false, 0.0, 0.0,
             false, false, false, false,
             false, false, false, false, false, false,

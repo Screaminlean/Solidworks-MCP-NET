@@ -135,6 +135,16 @@ internal static class ModelState
         _ => $"error code {code} (swFeatureError_e)",
     };
 
+    /// <summary>Total volume of the part's visible solid bodies, in cubic metres.</summary>
+    public static double Volume(dynamic doc)
+    {
+        double total = 0;
+        if (doc.GetBodies2(0, true) is not object[] bodies) return 0;
+        foreach (dynamic b in bodies)
+            total += ((Array)b.GetMassProperties(1.0)).Cast<object>().Select(Convert.ToDouble).ElementAt(3);
+        return total;
+    }
+
     /// <summary>IDs of the features that are suppressed in the active configuration.</summary>
     public static HashSet<int> Suppressed(List<Feat> feats)
     {
