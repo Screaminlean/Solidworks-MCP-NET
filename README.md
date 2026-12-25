@@ -1,5 +1,13 @@
 # Solidworks-MCP-NET
 
+[![Build](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/build.yml/badge.svg)](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/build.yml)
+[![Release](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/release.yml/badge.svg)](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/Screaminlean/Solidworks-MCP-NET)](https://github.com/Screaminlean/Solidworks-MCP-NET/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/Screaminlean/Solidworks-MCP-NET)](LICENSE)
+![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
+![SolidWorks 2021 SP4+](https://img.shields.io/badge/SolidWorks-2021%20SP4%2B-DA291C)
+
 A C#/.NET MCP server that drives SolidWorks through COM over stdio. Create and inspect parts and assemblies, build sketches and features, and read engineering drawings.
 
 The server uses MCP over standard input/output and is not tied to Claude. Other MCP clients can use it if they support stdio servers on Windows; the `.mcpb` extension and plugin zip are Claude-specific packages.
@@ -86,6 +94,8 @@ Publish builds a self-contained win-x64 single-file exe (no .NET install needed 
 - `solidworks-mcp-net-plugin-<version>.zip`: Claude plugin, **skill only** (`plugin/.claude-plugin/plugin.json`, `plugin/skills/solidworks-modeling/SKILL.md`). It deliberately has no `.mcp.json`/server: the server comes from the extension, and a second copy would register two servers.
 - `<name>-<version>.exe` (for example `solidworks-mcp-net-1.0.0.exe`) and `icon.png`: loose copies for the manual install
 - `README.md` and `README.pdf`: the end-user install guide, generated from `docs/README.md` (the PDF is rendered with Edge or Chrome headless; a warning is printed if neither is installed)
+
+**CI and releases.** Every branch push runs `.github/workflows/build.yml`: a Debug build and a Release publish (warnings are errors), with the `publish/` folder kept as a workflow artifact for 14 days. Pushing a tag `v<version>` (for example `v1.1.0`) runs `.github/workflows/release.yml`, which checks that the tag matches `Var-Version` in the csproj, publishes, and creates a GitHub release with the `.mcpb`, plugin zip, exe and `README.pdf` attached. To release: bump `Var-Version`, commit and push, then `git tag v<version>` and `git push origin v<version>`.
 
 **Only the csproj needs editing for releases**: `Var-Version`, `Var-Title`, `Description` and `Authors` are stamped into the manifest, `plugin.json` and `docs/README.md` (placeholders `__VERSION__`, `__NAME__`, `__TITLE__`, `__DESCRIPTION__`, `__AUTHOR__`; do not hard-code them). The exe, icon and `server/` folder are added at pack time. Edit the end-user text in `docs/README.md`, never in `publish/` (git-ignored, overwritten on every publish). Skip packing with `-p:SkipPackageBundles=true`. When adding or renaming a tool, update the `tools` list in `extension/manifest.json`.
 

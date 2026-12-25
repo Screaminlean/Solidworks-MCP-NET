@@ -1,0 +1,35 @@
+# Builds Debug and Release on every branch push, packs the .mcpb extension and plugin zip,
+# and keeps them as a workflow artifact. Tags are handled by release.yml.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Build (Debug)
+        run: dotnet build Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -c Debug -warnaserror
+
+      # Publish also runs build-packages.ps1, which writes the .mcpb, plugin zip, exe and README.pdf to publish/
+      - name: Publish and package (Release)
+        run: dotnet publish Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -c Release -warnaserror
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: solidworks-mcp-net-${{ github.sha }}
+          path: publish/
+          if-no-files-found: error
+          retention-days: 14
