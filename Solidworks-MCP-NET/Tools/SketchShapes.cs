@@ -37,6 +37,13 @@ internal static class SketchShapes
     public static bool Line(DrawCtx c, double x1, double y1, double x2, double y2)
         => Seg(c.Sm, x1, y1, x2, y2) is not null;
 
+    /// <summary>A construction line, used as the axis of revolve_sketch.</summary>
+    public static bool Centerline(DrawCtx c, double x1, double y1, double x2, double y2)
+    {
+        if (Math.Abs(x2 - x1) + Math.Abs(y2 - y1) < Eps) throw new SwException("The centerline has zero length.");
+        return c.Sm.CreateCenterLine(x1, y1, 0.0, x2, y2, 0.0) is not null;
+    }
+
     public static bool Circle(DrawCtx c, double x, double y, double r)
     {
         dynamic? s = c.Sm.CreateCircle(x, y, 0.0, x + r, y, 0.0);
@@ -179,13 +186,13 @@ internal static class SketchShapes
 /// <summary>One shape for draw_shapes. Which fields are required depends on <see cref="Type"/>.</summary>
 public sealed class ShapeSpec
 {
-    [JsonPropertyName("type"), Description("line | circle | rectangle | arc | polygon | slot | rounded_rectangle")]
+    [JsonPropertyName("type"), Description("line | centerline | circle | rectangle | arc | polygon | slot | rounded_rectangle")]
     public string Type { get; set; } = "";
 
-    [JsonPropertyName("x1"), Description("line, rectangle, rounded_rectangle: first corner/start x")] public double? X1 { get; set; }
-    [JsonPropertyName("y1"), Description("line, rectangle, rounded_rectangle: first corner/start y")] public double? Y1 { get; set; }
-    [JsonPropertyName("x2"), Description("line, rectangle, rounded_rectangle: opposite corner/end x")] public double? X2 { get; set; }
-    [JsonPropertyName("y2"), Description("line, rectangle, rounded_rectangle: opposite corner/end y")] public double? Y2 { get; set; }
+    [JsonPropertyName("x1"), Description("line, centerline, rectangle, rounded_rectangle: first corner/start x")] public double? X1 { get; set; }
+    [JsonPropertyName("y1"), Description("line, centerline, rectangle, rounded_rectangle: first corner/start y")] public double? Y1 { get; set; }
+    [JsonPropertyName("x2"), Description("line, centerline, rectangle, rounded_rectangle: opposite corner/end x")] public double? X2 { get; set; }
+    [JsonPropertyName("y2"), Description("line, centerline, rectangle, rounded_rectangle: opposite corner/end y")] public double? Y2 { get; set; }
     [JsonPropertyName("x"), Description("circle: centre x")] public double? X { get; set; }
     [JsonPropertyName("y"), Description("circle: centre y")] public double? Y { get; set; }
     [JsonPropertyName("cx"), Description("arc, polygon, slot: centre x")] public double? Cx { get; set; }
@@ -209,6 +216,8 @@ public sealed class ShapeSpec
         {
             case "line":
                 return SketchShapes.Line(c, m(Req(X1, "x1")), m(Req(Y1, "y1")), m(Req(X2, "x2")), m(Req(Y2, "y2")));
+            case "centerline":
+                return SketchShapes.Centerline(c, m(Req(X1, "x1")), m(Req(Y1, "y1")), m(Req(X2, "x2")), m(Req(Y2, "y2")));
             case "circle":
                 return SketchShapes.Circle(c, m(Req(X, "x")), m(Req(Y, "y")), m(Req(Radius, "radius")));
             case "rectangle":
@@ -227,7 +236,7 @@ public sealed class ShapeSpec
                 return SketchShapes.RoundedRectangle(c, m(Req(X1, "x1")), m(Req(Y1, "y1")), m(Req(X2, "x2")), m(Req(Y2, "y2")),
                     m(RadiusBl ?? all), m(RadiusBr ?? all), m(RadiusTr ?? all), m(RadiusTl ?? all));
             default:
-                throw new SwException($"Unknown shape type '{Type}'. Use line, circle, rectangle, arc, polygon, slot or rounded_rectangle.");
+                throw new SwException($"Unknown shape type '{Type}'. Use line, centerline, circle, rectangle, arc, polygon, slot or rounded_rectangle.");
         }
     }
 }

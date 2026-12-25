@@ -10,8 +10,8 @@ public sealed class SketchTools(SolidWorksSession sw)
 {
     private const string UnitDoc = "Length unit (mm, cm, m, inch, ft). Defaults to the current default unit.";
 
-    internal static bool Select(dynamic doc, string name, string type, double x = 0, double y = 0, double z = 0, bool append = false)
-        => (bool)doc.Extension.SelectByID2(name, type, x, y, z, append, 0, new DispatchWrapper(null), 0);
+    internal static bool Select(dynamic doc, string name, string type, double x = 0, double y = 0, double z = 0, bool append = false, int mark = 0)
+        => (bool)doc.Extension.SelectByID2(name, type, x, y, z, append, mark, new DispatchWrapper(null), 0);
 
     /// <summary>
     /// Selects the edge/face nearest a model-space point (metres). Tries SelectByID2 first, which is view-dependent
@@ -21,9 +21,19 @@ public sealed class SketchTools(SolidWorksSession sw)
     internal static bool SelectEntity(dynamic doc, bool edge, double x, double y, double z, bool append)
     {
         if (Select(doc, "", edge ? "EDGE" : "FACE", x, y, z, append)) return true;
+        dynamic? best = Nearest(doc, edge, x, y, z);
+        return best is not null && (bool)best.Select4(append, new DispatchWrapper(null));
+    }
 
+    /// <summary>
+    /// The edge or face of the part's bodies closest to a model-space point (metres), if one lies within 0.5 mm.
+    /// Unlike SelectByID2, which picks along the view direction and can return a face in front of the point, this
+    /// finds the entity the point is actually on.
+    /// </summary>
+    internal static dynamic? Nearest(dynamic doc, bool edge, double x, double y, double z)
+    {
         const double Tolerance = 0.0005;
-        if (doc.GetBodies2(0, false) is not object[] bodies) return false;
+        if (doc.GetBodies2(0, false) is not object[] bodies) return null;
         dynamic? best = null;
         double bestDist = Tolerance;
         foreach (dynamic body in bodies)
@@ -37,7 +47,36 @@ public sealed class SketchTools(SolidWorksSession sw)
                 if (dist <= bestDist) { bestDist = dist; best = item; }
             }
         }
-        return best is not null && (bool)best.Select4(append, new DispatchWrapper(null));
+        return best;
+    }
+
+    /// <summary>Adds an edge or face to the selection with a selection mark, which feature commands use to tell their inputs apart.</summary>
+    internal static bool SelectWithMark(dynamic doc, dynamic entity, int mark)
+    {
+        dynamic data = doc.SelectionManager.CreateSelectData();
+        data.Mark = mark;
+        return (bool)entity.Select4(true, data);
+    }
+
+    /// <summary>
+    /// The feature name of the Front, Top or Right plane, or null when <paramref name="key"/> is not one of them.
+    /// Falls back to the template's first three reference planes (always Front, Top, Right) if they were renamed or localized.
+    /// </summary>
+    internal static string? StandardPlane(dynamic doc, string key)
+    {
+        string k = key.Trim().ToLowerInvariant();
+        if (k.EndsWith(" plane")) k = k[..^6];
+        int idx = k switch { "front" => 0, "top" => 1, "right" => 2, _ => -1 };
+        if (idx < 0) return null;
+        var planes = new List<string>();
+        for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
+        {
+            if ((string)f.GetTypeName2() != "RefPlane") continue;
+            string n = f.Name;
+            if (string.Equals(n, new[] { "Front Plane", "Top Plane", "Right Plane" }[idx], StringComparison.OrdinalIgnoreCase)) return n;
+            if (planes.Count < 3) planes.Add(n);
+        }
+        return idx < planes.Count ? planes[idx] : null;
     }
 
     private const string ConstrainDoc = "Add relations and driving dimensions (size, and position from the sketch origin) so the shape is fully defined (default true).";
@@ -246,7 +285,7 @@ public sealed class SketchTools(SolidWorksSession sw)
             Units.Meters(x1, unit), Units.Meters(y1, unit), Units.Meters(x2, unit), Units.Meters(y2, unit),
             Units.Meters(radius_bl ?? radius, unit), Units.Meters(radius_br ?? radius, unit), Units.Meters(radius_tr ?? radius, unit), Units.Meters(radius_tl ?? radius, unit))));
 
-    [McpServerTool(Name = "draw_shapes"), Description("Draw many shapes in the active sketch in ONE call (much faster than repeated draw_* calls). Each shape has a type (line, circle, rectangle, arc, polygon, slot, rounded_rectangle) and that type's fields, using the same names as the draw_* tools. Shapes are drawn in order; if one fails, everything this call drew is removed so the sketch is as it was before (keep_partial=true keeps the shapes before the failing one instead). With constrain (default) the sketch ends up fully defined: relations plus dimensions from the origin.")]
+    [McpServerTool(Name = "draw_shapes"), Description("Draw many shapes in the active sketch in ONE call (much faster than repeated draw_* calls). Each shape has a type (line, centerline, circle, rectangle, arc, polygon, slot, rounded_rectangle) and that type's fields, using the same names as the draw_* tools; a centerline (x1, y1, x2, y2) is construction geometry, used as the axis for revolve_sketch. Shapes are drawn in order; if one fails, everything this call drew is removed so the sketch is as it was before (keep_partial=true keeps the shapes before the failing one instead). With constrain (default) the sketch ends up fully defined: relations plus dimensions from the origin.")]
     public string Shapes([Description("The shapes to draw, 1-200")] List<ShapeSpec> shapes, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true,
         [Description("On a failure, keep the shapes drawn before the failing one instead of removing everything this call drew (default false)")] bool keep_partial = false)
         => Reply.Do(() => sw.Run(app =>
@@ -275,7 +314,7 @@ public sealed class SketchTools(SolidWorksSession sw)
                 }
                 // Lines, arcs and polygons have no per-shape recipe: let SolidWorks' Fully Define Sketch settle them. It is not run
                 // for the other shapes because the sketch has not been re-solved yet and would still report under defined.
-                bool needsFallback = shapes.Any(s => s.Type.Trim().ToLowerInvariant() is "line" or "arc" or "polygon");
+                bool needsFallback = shapes.Any(s => s.Type.Trim().ToLowerInvariant() is "line" or "centerline" or "arc" or "polygon");
                 if (constrain && needsFallback)
                     try { SketchConstraints.FullyDefine(app, doc, sm, true); }
                     catch (Exception e) { ctx.Notes.Add($"fully define: {e.Message}"); }

@@ -50,6 +50,14 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - Do not use SolidWorks' Undo instead: it is not exposed, because what it reverts after API calls cannot be checked.
 - A failed `draw_*` or `draw_shapes` call removes whatever it had drawn, so the sketch is as it was before the call. Fix the failing shape and send the call again.
 
+## Turned parts, patterns and mirrors
+
+- Turned parts (shafts, bushings, pulleys, washers): sketch the half profile on one side of the axis, with a `centerline` shape in the same `draw_shapes` call along the axis, then `revolve_sketch`. The profile must be closed and may touch the axis but not cross it. Grooves and bores are a second sketch with its own centerline and `revolve_sketch` with `cut=true`. Check: a full revolve of a rectangle of width w from the axis and height h has volume pi*w^2*h.
+- Repeated features: model one (the seed), then copy it. Do not sketch every copy. `linear_pattern` for rows and grids: `count` includes the seed, `spacing` is the distance between neighbours, and a direction such as `Right` means along that plane's normal. `circular_pattern` for bolt circles: around a bore (`face:x,y,z` on its cylindrical face), a circular edge, a reference axis, or `Front`/`Top`/`Right` for the axis through the origin normal to that plane. `mirror_features` across `Front`/`Top`/`Right`, a reference plane or a planar face, for symmetric features.
+- Take `edge:` and `face:` points from `get_geometry`. Never guess them.
+- Check `volume_change` in the reply: it should be the seed's effect times the number of new copies. Less means some copies went off the part or onto each other, often because the direction is the wrong way round. Roll back to a checkpoint taken before the pattern and repeat with `reverse`. Copies that would change nothing at all are an error, and nothing is left behind.
+- For a through hole, sketch on the face and cut one way (`through_all=true`). `both_directions` with `through_all` is for a sketch plane inside the part.
+
 ## Changing an existing part
 
 - `list_dimensions` first (optionally `feature=` one feature) to get the names: sketch dimensions are `D1@Sketch1`, feature dimensions such as an extrude depth or fillet radius are `D1@Boss-Extrude1`. Do not guess names.
