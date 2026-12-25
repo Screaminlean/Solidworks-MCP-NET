@@ -17,7 +17,9 @@ public static class ModelingPrompt
         "model-space coordinates (use get_geometry points: axis orientation depends on the template); draw the whole " +
         "profile in one sketch with draw_shapes, which also dimensions and constrains it; every sketch must report " +
         "fully_defined (check_sketches) before you finish; assign the named material with list_materials then set_material; verify with get_model_summary and one get_view; to rebuild from a DXF use read_dxf / dxf_to_sketch, from a PDF " +
-        "drawing use read_pdf with the absolute file path and zoom into regions to read dimensions.";
+        "drawing use read_pdf with the absolute file path and zoom into regions to read dimensions; a part bent or folded from " +
+        "sheet (bracket, enclosure, cover, channel, flat pattern, gauge) is built with the sheet_metal_* tools, never extrude plus " +
+        "shell, after asking for the material, thickness, bend radius and K-factor.";
 
     private static readonly Lazy<string> Guide = new(Load);
 
