@@ -4,7 +4,7 @@
   "display_name": "SolidWorks (.NET)",
   "version": "__VERSION__",
   "description": "__DESCRIPTION__",
-  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, pattern and mirror features, add standard Hole Wizard holes, fillet and chamfer edges, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
+  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, pattern and mirror features, add standard Hole Wizard holes, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
   "author": {
     "name": "__AUTHOR__"
   },
@@ -69,6 +69,9 @@
     { "name": "set_dimensions", "description": "Change one or more driving dimensions, rebuild, and revert the change if any feature goes into error." },
     { "name": "suppress_features", "description": "Suppress or unsuppress features by name, with their dependents, and report what changed." },
     { "name": "edit_sketch", "description": "Open an existing sketch of the active part for editing." },
+    { "name": "get_feature_parameters", "description": "Read an extrude's end conditions, depths and directions, or a fillet's or chamfer's size and edges." },
+    { "name": "edit_extrude", "description": "Change an existing extrude's or cut's end conditions, depth, direction and second direction, undoing a change that breaks a feature." },
+    { "name": "edit_fillet_edges", "description": "Add edges to or remove edges from an existing fillet or chamfer, undoing a change that breaks a feature." },
     { "name": "create_checkpoint", "description": "Record the active part's features, dimension values, suppression and material under a name, to roll back to later." },
     { "name": "list_checkpoints", "description": "List the checkpoints saved for the active part and how many features were added and dimensions changed since each." },
     { "name": "rollback_to_checkpoint", "description": "Delete every feature added since a checkpoint, restore dimension values, suppression and material, and verify the part matches." },

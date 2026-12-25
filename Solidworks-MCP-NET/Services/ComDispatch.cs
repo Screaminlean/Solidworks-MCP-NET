@@ -13,6 +13,9 @@ public sealed class ComDispatch(object target) : DynamicObject
 {
     private readonly object _target = target;
 
+    /// <summary>The COM object behind a wrapper (or the value itself), for places that need the raw object, such as a DispatchWrapper.</summary>
+    public static object? Unwrap(object? o) => o is ComDispatch d ? d._target : o;
+
     /// <summary>Calls a member by name. Use for names that collide with System.Object (e.g. GetType).</summary>
     public object? Com(string name, params object?[] args) => Invoke(name, BindingFlags.InvokeMethod | BindingFlags.GetProperty, args, false);
 

@@ -50,6 +50,15 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         return counts;
     }
 
+    /// <summary>The edit_extrude / edit_fillet_edges settings of every feature they can change, by feature ID.</summary>
+    private static Dictionary<int, string> Settings(object doc, List<Feat> feats)
+    {
+        var map = new Dictionary<int, string>();
+        foreach (var f in feats)
+            if (FeatureEditTools.SettingsSignature(doc, f) is string s) map[f.Id] = s;
+        return map;
+    }
+
     private static List<DimensionValue> DimensionValues(object doc, List<Feat> feats)
         => ModelState.Dimensions(doc, feats).Select(d => new DimensionValue(d.OwnerId, d.Name, d.ShortName, d.SystemValue)).ToList();
 
@@ -71,7 +80,7 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         var suppressed = ModelState.Suppressed(feats);
         var cp = new Checkpoint(name.Trim(), title, path, DateTime.Now, store.NextSequence(),
             feats.Select(f => f.Id).ToList(), feats.Select(f => f.Name).ToList(), config, material, db,
-            dims, suppressed, SketchSegments(feats));
+            dims, suppressed, SketchSegments(feats), Settings((object)doc, feats));
         store.Save(cp);
         return ($"Checkpoint '{cp.Name}' saved for {title}: {feats.Count} feature(s), {dims.Count} dimension(s).", (object?)new
         {
@@ -104,7 +113,8 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         "Return the active part to a checkpoint from create_checkpoint: closes any open sketch, deletes every feature added since the checkpoint " +
         "(newest first, sketches included), puts back which features are suppressed, every dimension value and the material, rebuilds, then " +
         "re-reads the part and reports whether it matches. It cannot restore geometry added to or removed from a sketch that already existed " +
-        "(edit_sketch), other feature settings, or features the checkpoint had that were deleted since; the reply names any of these. " +
+        "(edit_sketch), feature settings changed with edit_extrude or edit_fillet_edges, other feature settings, or features the checkpoint " +
+        "had that were deleted since; the reply names any of these except other feature settings. " +
         "Checkpoints made after this one are discarded.")]
     public string Rollback([Description("Name of the checkpoint to return to")] string name = "checkpoint") => Reply.Do(() => sw.Run(app =>
     {
@@ -180,9 +190,12 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         var segmentsAfter = SketchSegments(after);
         var sketchesEdited = cp.SketchSegments.Where(s => segmentsAfter.TryGetValue(s.Key, out var n) && n != s.Value)
                                               .Select(s => after.First(f => f.Id == s.Key).Name).ToList();
+        var settingsAfter = Settings((object)doc, after);
+        var settingsChanged = cp.Settings.Where(s => settingsAfter.TryGetValue(s.Key, out var now) && now != s.Value)
+                                         .Select(s => after.First(f => f.Id == s.Key).Name).ToList();
         var errors = ModelState.Errors((object)doc).Values.Select(e => new ModelState.FeatureError(e.Name, e.Code, ModelState.ErrorText(e.Code))).ToList();
         bool matches = leftOver.Count == 0 && missing.Count == 0 && materialRestored != false
-                       && suppressionWrong.Count == 0 && dimsWrong.Count == 0 && sketchesEdited.Count == 0;
+                       && suppressionWrong.Count == 0 && dimsWrong.Count == 0 && sketchesEdited.Count == 0 && settingsChanged.Count == 0;
         var dropped = store.DropNewerThan(cp);
 
         var problems = new List<string>();
@@ -191,6 +204,7 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         if (suppressionWrong.Count > 0) problems.Add($"suppression differs: {string.Join(", ", suppressionWrong)}");
         if (dimsWrong.Count > 0) problems.Add($"dimensions differ: {string.Join(", ", dimsWrong)}");
         if (sketchesEdited.Count > 0) problems.Add($"geometry was added to or removed from {string.Join(", ", sketchesEdited)} since the checkpoint, which rollback cannot undo");
+        if (settingsChanged.Count > 0) problems.Add($"the settings of {string.Join(", ", settingsChanged)} (end conditions, direction or edges) were changed since the checkpoint, which rollback cannot undo; change them back with edit_extrude or edit_fillet_edges");
         if (materialRestored == false) problems.Add($"material could not be set back to '{cp.Material}'");
         string msg = $"Rolled back to '{cp.Name}'{(matches ? "" : " only partly")}: removed {deleted.Count} feature(s), restored {restoredDims.Count} dimension(s)"
                      + (matches ? "; the part matches the checkpoint." : $"; {string.Join("; ", problems)}.");
@@ -204,6 +218,7 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
             suppression_differs = suppressionWrong.Count > 0 ? suppressionWrong : null,
             dimensions_differ = dimsWrong.Count > 0 ? dimsWrong : null,
             sketches_edited = sketchesEdited.Count > 0 ? sketchesEdited : null,
+            settings_changed = settingsChanged.Count > 0 ? settingsChanged : null,
             material_before_rollback = matNow.Length == 0 ? null : matNow,
             material_restored = materialRestored, material = cp.Material.Length == 0 ? null : cp.Material,
             features_in_error = errors.Count > 0 ? errors : null,

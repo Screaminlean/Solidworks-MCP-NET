@@ -3,8 +3,9 @@ namespace Solidworks_MCP_NET.Services;
 /// <summary>
 /// A saved state of a part, for rollback_to_checkpoint: the features that existed (by feature ID, which survives a
 /// rename), the material of the active configuration, every dimension value, which features were suppressed, and the
-/// segment count of each sketch (to detect sketch edits, which cannot be undone). Held in memory only, so checkpoints
-/// end with the server.
+/// segment count of each sketch (to detect sketch edits, which cannot be undone), and the settings of each extrude, fillet
+/// and chamfer that edit_extrude and edit_fillet_edges change (to detect those edits, which cannot be undone either).
+/// Held in memory only, so checkpoints end with the server.
 /// </summary>
 public sealed record Checkpoint(
     string Name,
@@ -19,7 +20,8 @@ public sealed record Checkpoint(
     string MaterialDatabase,
     IReadOnlyList<DimensionValue> Dimensions,
     IReadOnlySet<int> SuppressedIds,
-    IReadOnlyDictionary<int, int> SketchSegments);
+    IReadOnlyDictionary<int, int> SketchSegments,
+    IReadOnlyDictionary<int, string> Settings);
 
 /// <summary>A dimension's value (SolidWorks units: metres or radians), keyed by the owning feature's ID and the dimension's own name (D1).</summary>
 public sealed record DimensionValue(int OwnerId, string Name, string ShortName, double Value);
