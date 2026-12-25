@@ -1,5 +1,13 @@
 # Solidworks-MCP-NET
 
+[![Build](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/build.yml/badge.svg)](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/build.yml)
+[![Release](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/release.yml/badge.svg)](https://github.com/Screaminlean/Solidworks-MCP-NET/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/Screaminlean/Solidworks-MCP-NET)](https://github.com/Screaminlean/Solidworks-MCP-NET/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/Screaminlean/Solidworks-MCP-NET)](LICENSE)
+![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
+![SolidWorks 2021 SP4+](https://img.shields.io/badge/SolidWorks-2021%20SP4%2B-DA291C)
+
 A C#/.NET MCP server that drives SolidWorks through COM over stdio. Create and inspect parts and assemblies, build sketches and features, and read engineering drawings.
 
 The server uses MCP over standard input/output and is not tied to Claude. Other MCP clients can use it if they support stdio servers on Windows; the `.mcpb` extension and plugin zip are Claude-specific packages.
@@ -87,6 +95,8 @@ Publish builds a self-contained win-x64 single-file exe (no .NET install needed 
 - `<name>-<version>.exe` (for example `solidworks-mcp-net-1.0.0.exe`) and `icon.png`: loose copies for the manual install
 - `README.md` and `README.pdf`: the end-user install guide, generated from `docs/README.md` (the PDF is rendered with Edge or Chrome headless; a warning is printed if neither is installed)
 
+**CI and releases.** Every branch push runs `.github/workflows/build.yml`: a Debug build and a Release publish (warnings are errors), with the `publish/` folder kept as a workflow artifact for 14 days. Pushing a tag `v<version>` (for example `v1.1.0`) runs `.github/workflows/release.yml`, which checks that the tag matches `Var-Version` in the csproj, publishes, and creates a GitHub release with the `.mcpb`, plugin zip, exe and `README.pdf` attached. To release: bump `Var-Version`, commit and push, then `git tag v<version>` and `git push origin v<version>`.
+
 **Only the csproj needs editing for releases**: `Var-Version`, `Var-Title`, `Description` and `Authors` are stamped into the manifest, `plugin.json` and `docs/README.md` (placeholders `__VERSION__`, `__NAME__`, `__TITLE__`, `__DESCRIPTION__`, `__AUTHOR__`; do not hard-code them). The exe, icon and `server/` folder are added at pack time. Edit the end-user text in `docs/README.md`, never in `publish/` (git-ignored, overwritten on every publish). Skip packing with `-p:SkipPackageBundles=true`. When adding or renaming a tool, update the `tools` list in `extension/manifest.json`.
 
 ## Implemented features
@@ -111,6 +121,7 @@ The checklist below reflects the current implementation. Future work can be adde
 - [x] Select edges by model-space point and apply fillets or chamfers (`select_edge`, `fillet_edges`, `chamfer_edges`).
 - [x] List model features and retrieve body geometry, model summary, and a standard-view image (`list_features`, `get_geometry`, `get_model_summary`, `get_view`).
 - [x] List SolidWorks materials and assign a material to a part (`list_materials`, `set_material`).
+- [x] Checkpoint a part and roll back failed multi-step work by deleting the features added since, with the result verified against the feature tree (`create_checkpoint`, `list_checkpoints`, `rollback_to_checkpoint`, `delete_checkpoint`). A failed `draw_*` or `draw_shapes` call removes the sketch entities it had added.
 
 ### Drawing import and export
 
@@ -133,13 +144,13 @@ The checklist below reflects the current implementation. Future work can be adde
 - [ ] Export 3D models to STEP and STL.
 - [ ] Add Hole Wizard support for standard clearance, tapped, countersunk, and counterbored holes.
 - [ ] Investigate a dedicated STA dispatcher for SolidWorks COM calls, including message pumping, object ownership, and shutdown behavior.
-- [ ] Investigate safe undo or rollback mechanisms for recovering from failed multi-step operations; verify their limits before relying on them.
 
-## Tools (40)
+## Tools (44)
 
 - **Failures are MCP errors.** Tool failures throw `McpException` (via `Reply.Do`), so the reply has `isError: true`. Plain "[ERROR] ..." text would look like a success to the client.
 - **Shape tools.** `draw_slot` (centre, `pitch` = distance between end-arc centres, `radius`, `orientation`), `draw_rounded_rectangle` (`radius`, or `radius_bl/_br/_tr/_tl`) and `draw_shapes` (a list of `{type, ...}` shapes in ONE call, up to 200). The rebuilt Tote Crane plate is one `draw_shapes` call. Shapes are plain lines and arcs drawn with inference off (`AddToDB`).
 - **Dimensions and constraints.** The shape tools (circle, rectangle, slot, rounded rectangle, and `draw_shapes`) add relations (horizontal, vertical, tangent, equal radii, coincident with the origin) and driving dimensions (size, and position from the sketch origin) by default (`constrain=false` turns it off), so sketches come out fully defined (`Tools/SketchConstraints.cs`, recipes in `Tools/SketchShapes.cs`). Lines, arcs and polygons are settled by `fully_define_sketch` (SolidWorks' `FullyDefineSketch`; `draw_shapes` calls it when needed). Draw, extrude and cut replies report `sketch_definition`; `check_sketches` and `get_model_summary` (`sketches_not_fully_defined`) report it for the whole part. Findings from testing on 2026: `FullyDefineSketch` alone does not dimension from the origin and will not tie a corner at 0,0 to it, the "equal" relation is `sgSAMELENGTH` (not `sgEQUAL`), the sketch status is only reliable on a later call (not straight after drawing in the same call), and `EditRebuild3` exits the sketch.
+- **Checkpoints and rollback.** SolidWorks' `EditUndo2` is deliberately not exposed: its depth is a user setting, API calls do not map one-to-one onto undo steps, and the stack cannot be inspected, so what an undo reverted cannot be checked. `create_checkpoint` records feature IDs (`IFeature.GetID`) and the material instead; `rollback_to_checkpoint` deletes newer features newest first and re-reads the tree (`matches_checkpoint`). Limits: features that existed at the checkpoint and were edited later are not restored; checkpoints are in memory only and are keyed by the document path (or title while unsaved), so saving an unsaved part under a new name loses them; parts only; refused while a sketch is open. A failed `draw_*`/`draw_shapes` call deletes the segments and points it added (`keep_partial=true` on `draw_shapes` keeps them). Findings from testing on 2026: deleting features through `DeleteSelection2` shows no dialog; `swDelete_Absorbed` did not take a cut's sketch with it (rollback deletes it on a later pass); `SetMaterialPropertyName2` with an empty name clears the material; sketch segment IDs are unique only per segment type (a circle and a line both had ID `0,1`), so segments are keyed by type and ID.
 - **Cheap verification.** `get_model_summary` (per-body size, volume, area, mass, centre of mass, face/edge counts, features in error) and `get_view` (PNG of a standard view, `SaveBMP` converted with SkiaSharp).
 - **`modeling_strategy` MCP prompt and server instructions.** The text is `plugin/skills/solidworks-modeling/SKILL.md`, embedded in the exe, so the plugin skill and the prompt are one file. Edit only that file.
 
@@ -183,6 +194,10 @@ All lengths are converted to metres before COM calls. `unit` is optional everywh
 | `fillet_edges` | `radius=2` | `FeatureFillet3(195, r, 0 x13)` on current selection |
 | `chamfer_edges` | `distance=2, angle=45` | `InsertFeatureChamfer` (8 args) on current selection |
 | `list_features` | - | `FirstFeature` / `GetNextFeature`, `GetTypeName2`, `IsSuppressed` |
+| `create_checkpoint` | `name=checkpoint` | records `IFeature.GetID` of every feature and `GetMaterialPropertyName2`; refused while a sketch is open; in-memory only |
+| `list_checkpoints` | - | compares each checkpoint's feature IDs with the current tree |
+| `rollback_to_checkpoint` | `name=checkpoint` | closes an open sketch, then repeatedly `Feature.Select2` + `Extension.DeleteSelection2(swDelete_Absorbed)` on the newest feature not in the checkpoint; `SetMaterialPropertyName2`; `ForceRebuild3`; re-reads the tree and reports `matches_checkpoint` |
+| `delete_checkpoint` | `name` | in-memory only |
 
 End-condition values used: Blind 0, ThroughAll 1, ThroughAllBoth 2, MidPlane 6.
 
@@ -196,7 +211,7 @@ Document templates are resolved from SolidWorks' `GetUserPreferenceStringValue` 
 
 Run on the SolidWorks machine, in order. Fix the first failure before continuing.
 
-1. **Starts and lists tools**: `dotnet run`, then confirm the client sees all 40 tools.
+1. **Starts and lists tools**: `dotnet run`, then confirm the client sees all 44 tools.
 2. **`connect_solidworks`**: SolidWorks attaches/launches, returns revision. If `GetTypeFromProgID` returns null, the COM class isn't registered.
 3. **`get_solidworks_info`**: returns an exe path.
 4. **`create_new_part`**: new part opens in isometric view. Check template resolution if it fails.
@@ -206,6 +221,7 @@ Run on the SolidWorks machine, in order. Fix the first failure before continuing
 8. **`select_edge` -> `fillet_edges`**, then **`select_edge` -> `chamfer_edges`**. Select a remaining sharp edge for the chamfer: tangent edges where the fillet meets the adjacent faces failed to chamfer in SolidWorks 2026 revision 34.0.0.5070. If a chamfer fails, check the selection, geometry, distance and angle.
 9. **`save_document`** (with and without path), **`open_document`**, **`close_document`**, **`list_open_documents`**, **`get_document_info`**.
 10. **`list_features`, `get_sketch_status`**: counts match the feature tree.
+11. **`create_checkpoint` -> cut, fillet, `set_material`, leave a sketch open -> `rollback_to_checkpoint`**: `matches_checkpoint` is true and `get_model_summary` shows the original volume, faces and material. Then, in a sketch with one circle, a `draw_shapes` call whose last shape is invalid (a polygon with 2 sides) removes everything it drew and leaves the circle.
 
 ### Known risk areas
 

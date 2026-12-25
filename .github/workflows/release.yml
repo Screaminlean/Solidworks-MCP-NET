@@ -1,0 +1,44 @@
+# Pushing a tag such as v1.1.0 builds the Release packages and publishes them as a GitHub release.
+# The tag must match <Var-Version> in Solidworks-MCP-NET.csproj, the single source of the version.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Check the tag matches the csproj version
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $csproj = Get-Content Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -Raw
+          if ($csproj -notmatch '<Var-Version>([^<]+)</Var-Version>') { throw 'Var-Version not found in the csproj.' }
+          $version = $Matches[1]
+          if ($tag -ne "v$version") { throw "Tag '$tag' does not match the csproj version '$version'. Bump <Var-Version> or tag v$version." }
+          "Releasing $version"
+
+      - name: Publish and package (Release)
+        run: dotnet publish Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -c Release -warnaserror
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $assets = Get-ChildItem publish -File | Where-Object { $_.Extension -in '.mcpb', '.zip', '.exe', '.pdf' } | ForEach-Object FullName
+          if (-not $assets) { throw 'No packages found in publish/.' }
+          gh release create $tag @assets --title "Solidworks-MCP-NET $tag" --generate-notes --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)." }

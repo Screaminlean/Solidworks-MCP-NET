@@ -42,6 +42,14 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - `get_view` for one visual check at the end, normally Top then Isometric, compared with the drawing. Skip intermediate pictures to save tokens.
 - Failed calls come back as errors (`isError`). Read the message, fix the cause, and call `get_sketch_status` or `list_features` if the state is unclear.
 
+## Checkpoints and recovery
+
+- Before a multi-step change to a part that already has work in it (for example a sketch, a cut and fillets), close any open sketch and `create_checkpoint` with a name such as `before-holes`.
+- If the steps go wrong (wrong face, failed feature, bad geometry), `rollback_to_checkpoint` with that name. It deletes every feature added since the checkpoint, newest first, restores the material, and reports `matches_checkpoint`. If that is false, read `could_not_delete` and `missing_since_checkpoint` and tell the user.
+- Rollback cannot undo changes to features that already existed at the checkpoint. Checkpoints live in server memory only, and saving an unsaved part under a new name loses them; take a new one after the first `save_document`.
+- Do not use SolidWorks' Undo instead: it is not exposed, because what it reverts after API calls cannot be checked.
+- A failed `draw_*` or `draw_shapes` call removes whatever it had drawn, so the sketch is as it was before the call. Fix the failing shape and send the call again.
+
 ## Rebuilding a part from a PDF drawing
 
 When the user gives a PDF drawing (or asks you to reverse engineer one), use `read_pdf` with its absolute path. Attached PDFs in the chat are not visible to the SolidWorks tools, so ask for the file path if you only have an attachment.
