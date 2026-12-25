@@ -120,13 +120,15 @@ public sealed class SketchTools(SolidWorksSession sw)
         return ("Sketch opened on face.", (object?)null);
     }));
 
-    [McpServerTool(Name = "close_sketch"), Description("Close/exit the active sketch. Call this before extrude if sketch is still open.")]
+    [McpServerTool(Name = "close_sketch"), Description("Close/exit the active sketch. Call this before extrude if sketch is still open. After edit_sketch, closing rebuilds the features built from the sketch; the reply lists any feature in error.")]
     public string CloseSketch() => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
         bool had = doc.SketchManager.ActiveSketch is not null;
         if (had) doc.SketchManager.InsertSketch(true);
-        return (had ? "Sketch closed." : "No active sketch.", (object?)new { had_active_sketch = had });
+        var errors = had ? ModelState.Errors((object)doc).Values.Select(e => new ModelState.FeatureError(e.Name, e.Code, ModelState.ErrorText(e.Code))).ToList() : [];
+        string msg = !had ? "No active sketch." : errors.Count == 0 ? "Sketch closed." : $"Sketch closed. Features in error: {ModelState.Describe(errors)}.";
+        return (msg, (object?)new { had_active_sketch = had, features_in_error = errors.Count > 0 ? errors : null });
     }));
 
     [McpServerTool(Name = "get_sketch_status"), Description("Get diagnostic info: active sketch state, sketch count, sketch names in feature tree.")]

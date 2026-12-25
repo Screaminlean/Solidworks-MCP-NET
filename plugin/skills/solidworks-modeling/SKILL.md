@@ -45,10 +45,19 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 ## Checkpoints and recovery
 
 - Before a multi-step change to a part that already has work in it (for example a sketch, a cut and fillets), close any open sketch and `create_checkpoint` with a name such as `before-holes`.
-- If the steps go wrong (wrong face, failed feature, bad geometry), `rollback_to_checkpoint` with that name. It deletes every feature added since the checkpoint, newest first, restores the material, and reports `matches_checkpoint`. If that is false, read `could_not_delete` and `missing_since_checkpoint` and tell the user.
-- Rollback cannot undo changes to features that already existed at the checkpoint. Checkpoints live in server memory only, and saving an unsaved part under a new name loses them; take a new one after the first `save_document`.
+- If the steps go wrong (wrong face, failed feature, bad geometry), `rollback_to_checkpoint` with that name. It deletes every feature added since the checkpoint, newest first, puts back dimension values, suppression and the material, and reports `matches_checkpoint`. If that is false, the message names what differs (for example `sketches_edited`); tell the user.
+- Rollback cannot undo geometry added to or removed from a sketch that already existed (`edit_sketch`), or other settings of existing features. Checkpoints live in server memory only, and saving an unsaved part under a new name loses them; take a new one after the first `save_document`.
 - Do not use SolidWorks' Undo instead: it is not exposed, because what it reverts after API calls cannot be checked.
 - A failed `draw_*` or `draw_shapes` call removes whatever it had drawn, so the sketch is as it was before the call. Fix the failing shape and send the call again.
+
+## Changing an existing part
+
+- `list_dimensions` first (optionally `feature=` one feature) to get the names: sketch dimensions are `D1@Sketch1`, feature dimensions such as an extrude depth or fillet radius are `D1@Boss-Extrude1`. Do not guess names.
+- `set_dimensions` with every related change in one call (for example width and the hole position that depends on it), so the part rebuilds once. Values are lengths in `unit`, or degrees for angles. 0 and sign changes are refused: to move geometry to the other side, change the design instead.
+- If a change breaks a feature, the call fails, names the feature and the error (for example "cut does not intersect the model"), and has already put every value back. Pick values that keep features on the part; do not retry with `revert_on_error=false` unless the user wants the broken state kept.
+- `suppress_features` to take features out (or bring them back with `suppress=false`) without deleting them. Dependents follow; unsuppressing also brings back dependents that were suppressed on their own, so suppress those again if needed.
+- `edit_sketch` to add or remove geometry in an existing sketch, then `draw_shapes` and `close_sketch`, which reports any feature in error. Take a checkpoint first: rollback cannot undo a sketch edit, but it does undo dimension and suppression changes.
+- Verify with `get_model_summary` afterwards, as for a new part.
 
 ## Exporting 3D models (STEP, STL)
 
