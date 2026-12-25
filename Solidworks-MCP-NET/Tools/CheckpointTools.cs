@@ -1,29 +1,24 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Solidworks_MCP_NET.Services;
+using Feat = Solidworks_MCP_NET.Tools.ModelState.Feat;
 
 namespace Solidworks_MCP_NET.Tools;
 
 /// <summary>
 /// Checkpoints and rollback for multi-step work on a part. SolidWorks' own undo (EditUndo2) is not used: its depth is a
 /// user setting, API calls do not map one-to-one onto undo steps, and the stack cannot be inspected, so it is impossible
-/// to know what an undo reverted. A checkpoint instead records which features exist (by feature ID) and the material;
-/// rollback deletes every feature that is not in that record, newest first, then re-reads the tree to prove the result.
+/// to know what an undo reverted. A checkpoint instead records which features exist (by feature ID), the material, every
+/// dimension value and which features are suppressed. Rollback deletes every feature that is not in that record, newest
+/// first, puts suppression and dimension values back, then re-reads the part to prove the result.
 /// </summary>
 [McpServerToolType]
 public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
 {
     private const int DeleteAbsorbed = 1;   // swDeleteSelectionOptions_e.swDelete_Absorbed: an extrude takes its sketch with it
+    private const double Tolerance = 1e-9;  // metres or radians
 
-    private sealed record Feat(int Id, string Name, string Type, dynamic Feature);
-
-    private static List<Feat> Features(dynamic doc)
-    {
-        var list = new List<Feat>();
-        for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
-            list.Add(new Feat((int)f.GetID(), (string)f.Name, (string)f.GetTypeName2(), f));
-        return list;
-    }
+    private static List<Feat> Features(dynamic doc) => ModelState.Features(doc);
 
     private static (string Title, string Path) DocKey(dynamic doc) => ((string)doc.GetTitle(), (string?)doc.GetPathName() ?? "");
 
@@ -43,10 +38,26 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         return (config, name, db ?? "");
     }
 
+    /// <summary>Segment count of every sketch, by feature ID.</summary>
+    private static Dictionary<int, int> SketchSegments(List<Feat> feats)
+    {
+        var counts = new Dictionary<int, int>();
+        foreach (var f in feats.Where(f => f.Type is "ProfileFeature" or "3DProfileFeature"))
+        {
+            try { counts[f.Id] = f.Feature.GetSpecificFeature2().GetSketchSegments() is object[] s ? s.Length : 0; }
+            catch { /* sketch not readable */ }
+        }
+        return counts;
+    }
+
+    private static List<DimensionValue> DimensionValues(object doc, List<Feat> feats)
+        => ModelState.Dimensions(doc, feats).Select(d => new DimensionValue(d.OwnerId, d.Name, d.ShortName, d.SystemValue)).ToList();
+
     [McpServerTool(Name = "create_checkpoint"), Description(
-        "Record the active part's current state (its features and material) under a name, so rollback_to_checkpoint can return to it " +
-        "if later steps go wrong. Take one before a multi-step change (sketch, extrude, cut, fillet...). Close the sketch first: edits inside " +
-        "an open sketch cannot be rolled back. Reusing a name replaces that checkpoint. Checkpoints are kept in memory until the server stops.")]
+        "Record the active part's current state (its features, dimension values, suppressed features and material) under a name, so " +
+        "rollback_to_checkpoint can return to it if later steps go wrong. Take one before a multi-step change (sketch, extrude, cut, " +
+        "fillet, set_dimensions, suppress_features...). Close the sketch first: edits inside an open sketch cannot be rolled back. " +
+        "Reusing a name replaces that checkpoint. Checkpoints are kept in memory until the server stops.")]
     public string Create([Description("Checkpoint name, e.g. 'before-holes'")] string name = "checkpoint") => Reply.Do(() => sw.Run(app =>
     {
         if (string.IsNullOrWhiteSpace(name)) throw new SwException("Give the checkpoint a name.");
@@ -56,27 +67,34 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         var (title, path) = DocKey((object)doc);
         var feats = Features((object)doc);
         var (config, material, db) = Material((object)doc);
+        var dims = DimensionValues((object)doc, feats);
+        var suppressed = ModelState.Suppressed(feats);
         var cp = new Checkpoint(name.Trim(), title, path, DateTime.Now, store.NextSequence(),
-            feats.Select(f => f.Id).ToList(), feats.Select(f => f.Name).ToList(), config, material, db);
+            feats.Select(f => f.Id).ToList(), feats.Select(f => f.Name).ToList(), config, material, db,
+            dims, suppressed, SketchSegments(feats));
         store.Save(cp);
-        return ($"Checkpoint '{cp.Name}' saved for {title}: {feats.Count} feature(s).", (object?)new
+        return ($"Checkpoint '{cp.Name}' saved for {title}: {feats.Count} feature(s), {dims.Count} dimension(s).", (object?)new
         {
-            checkpoint = cp.Name, document = title, feature_count = feats.Count,
+            checkpoint = cp.Name, document = title, feature_count = feats.Count, dimension_count = dims.Count,
+            suppressed_count = suppressed.Count,
             last_feature = feats.Count == 0 ? null : feats[^1].Name,
             material = material.Length == 0 ? null : material,
         });
     }));
 
-    [McpServerTool(Name = "list_checkpoints"), Description("List the checkpoints saved for the active part, oldest first, with how many features each recorded and how many features have been added since.")]
+    [McpServerTool(Name = "list_checkpoints"), Description("List the checkpoints saved for the active part, oldest first, with how many features each recorded, how many features have been added since and how many dimensions have changed since.")]
     public string List() => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = ActivePart(sw, app);
         var (title, path) = DocKey((object)doc);
-        var current = Features((object)doc).Select(f => f.Id).ToHashSet();
+        var feats = Features((object)doc);
+        var current = feats.Select(f => f.Id).ToHashSet();
+        var dimsNow = DimensionValues((object)doc, feats).ToDictionary(d => (d.OwnerId, d.Name), d => d.Value);
         var list = store.ForDoc(title, path).Select(c => new
         {
             name = c.Name, created = c.Created.ToString("HH:mm:ss"), feature_count = c.FeatureIds.Count,
             features_added_since = current.Count(id => !c.FeatureIds.Contains(id)),
+            dimensions_changed_since = c.Dimensions.Count(d => dimsNow.TryGetValue((d.OwnerId, d.Name), out var v) && Math.Abs(v - d.Value) > Tolerance),
             material = c.Material.Length == 0 ? null : c.Material,
         }).ToList();
         return ($"{list.Count} checkpoint(s) for {title}.", (object?)new { document = title, checkpoints = list });
@@ -84,8 +102,9 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
 
     [McpServerTool(Name = "rollback_to_checkpoint"), Description(
         "Return the active part to a checkpoint from create_checkpoint: closes any open sketch, deletes every feature added since the checkpoint " +
-        "(newest first, sketches included), restores the material, rebuilds, then re-reads the feature tree and reports whether it matches. " +
-        "It cannot restore changes made to features that already existed at the checkpoint, or features the checkpoint had that were deleted since. " +
+        "(newest first, sketches included), puts back which features are suppressed, every dimension value and the material, rebuilds, then " +
+        "re-reads the part and reports whether it matches. It cannot restore geometry added to or removed from a sketch that already existed " +
+        "(edit_sketch), other feature settings, or features the checkpoint had that were deleted since; the reply names any of these. " +
         "Checkpoints made after this one are discarded.")]
     public string Rollback([Description("Name of the checkpoint to return to")] string name = "checkpoint") => Reply.Do(() => sw.Run(app =>
     {
@@ -115,6 +134,27 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
         }
         doc.ClearSelection2(true);
 
+        // Suppression: unsuppress first (which also brings back dependents), then suppress what the checkpoint had suppressed.
+        var feats = Features((object)doc);
+        var suppressedNow = ModelState.Suppressed(feats);
+        var resuppressed = new List<string>();
+        var unsuppressed = new List<string>();
+        foreach (var f in feats.Where(f => keep.Contains(f.Id) && suppressedNow.Contains(f.Id) && !cp.SuppressedIds.Contains(f.Id)))
+            try { if (ModelState.Suppress(f.Feature, false)) unsuppressed.Add(f.Name); } catch { /* verified below */ }
+        suppressedNow = ModelState.Suppressed(feats);
+        foreach (var f in feats.Where(f => keep.Contains(f.Id) && !suppressedNow.Contains(f.Id) && cp.SuppressedIds.Contains(f.Id)))
+            try { if (ModelState.Suppress(f.Feature, true)) resuppressed.Add(f.Name); } catch { /* verified below */ }
+        if (unsuppressed.Count + resuppressed.Count > 0) doc.EditRebuild3();
+
+        // Dimensions: set back every value that changed.
+        var restoredDims = new List<string>();
+        var dimsNow = ModelState.Dimensions((object)doc, Features((object)doc)).ToDictionary(d => (d.OwnerId, d.Name));
+        foreach (var rec in cp.Dimensions)
+        {
+            if (!dimsNow.TryGetValue((rec.OwnerId, rec.Name), out var d) || Math.Abs(d.SystemValue - rec.Value) <= Tolerance) continue;
+            try { if (ModelState.Set(d.Dimension, rec.Value) == 0) restoredDims.Add(d.ShortName); } catch { /* verified below */ }
+        }
+
         // Material: put back what the checkpoint had, if it changed.
         var (_, matNow, dbNow) = Material((object)doc);
         bool materialChanged = !string.Equals(matNow, cp.Material, StringComparison.OrdinalIgnoreCase);
@@ -127,24 +167,46 @@ public sealed class CheckpointTools(SolidWorksSession sw, CheckpointStore store)
 
         doc.ForceRebuild3(false);
 
-        // Verify against the tree as SolidWorks now reports it.
+        // Verify against the part as SolidWorks now reports it.
         var after = Features((object)doc);
         var afterIds = after.Select(f => f.Id).ToHashSet();
         var leftOver = after.Where(f => !keep.Contains(f.Id)).Select(f => f.Name).ToList();
         var missing = cp.FeatureIds.Select((id, i) => (id, name: cp.FeatureNames[i])).Where(x => !afterIds.Contains(x.id)).Select(x => x.name).ToList();
-        bool matches = leftOver.Count == 0 && missing.Count == 0 && materialRestored != false;
+        var suppressedAfter = ModelState.Suppressed(after);
+        var suppressionWrong = after.Where(f => keep.Contains(f.Id) && suppressedAfter.Contains(f.Id) != cp.SuppressedIds.Contains(f.Id)).Select(f => f.Name).ToList();
+        var dimsAfter = DimensionValues((object)doc, after).ToDictionary(d => (d.OwnerId, d.Name));
+        var dimsWrong = cp.Dimensions.Where(r => dimsAfter.TryGetValue((r.OwnerId, r.Name), out var d) && Math.Abs(d.Value - r.Value) > Tolerance)
+                                     .Select(r => dimsAfter[(r.OwnerId, r.Name)].ShortName).ToList();
+        var segmentsAfter = SketchSegments(after);
+        var sketchesEdited = cp.SketchSegments.Where(s => segmentsAfter.TryGetValue(s.Key, out var n) && n != s.Value)
+                                              .Select(s => after.First(f => f.Id == s.Key).Name).ToList();
+        var errors = ModelState.Errors((object)doc).Values.Select(e => new ModelState.FeatureError(e.Name, e.Code, ModelState.ErrorText(e.Code))).ToList();
+        bool matches = leftOver.Count == 0 && missing.Count == 0 && materialRestored != false
+                       && suppressionWrong.Count == 0 && dimsWrong.Count == 0 && sketchesEdited.Count == 0;
         var dropped = store.DropNewerThan(cp);
 
-        string msg = matches
-            ? $"Rolled back to '{cp.Name}': removed {deleted.Count} feature(s); the feature tree matches the checkpoint."
-            : $"Rolled back to '{cp.Name}' only partly: removed {deleted.Count} feature(s); see could_not_delete, missing_since_checkpoint and material_restored.";
+        var problems = new List<string>();
+        if (leftOver.Count > 0) problems.Add($"could not delete {string.Join(", ", leftOver)}");
+        if (missing.Count > 0) problems.Add($"deleted since the checkpoint: {string.Join(", ", missing)}");
+        if (suppressionWrong.Count > 0) problems.Add($"suppression differs: {string.Join(", ", suppressionWrong)}");
+        if (dimsWrong.Count > 0) problems.Add($"dimensions differ: {string.Join(", ", dimsWrong)}");
+        if (sketchesEdited.Count > 0) problems.Add($"geometry was added to or removed from {string.Join(", ", sketchesEdited)} since the checkpoint, which rollback cannot undo");
+        if (materialRestored == false) problems.Add($"material could not be set back to '{cp.Material}'");
+        string msg = $"Rolled back to '{cp.Name}'{(matches ? "" : " only partly")}: removed {deleted.Count} feature(s), restored {restoredDims.Count} dimension(s)"
+                     + (matches ? "; the part matches the checkpoint." : $"; {string.Join("; ", problems)}.");
+        if (errors.Count > 0) msg += $" Features in error: {ModelState.Describe(errors)}.";
         return (msg, (object?)new
         {
             checkpoint = cp.Name, matches_checkpoint = matches, closed_open_sketch = closedSketch,
             deleted, could_not_delete = failed, still_extra = leftOver,
             missing_since_checkpoint = missing,
+            restored_dimensions = restoredDims, unsuppressed, suppressed = resuppressed,
+            suppression_differs = suppressionWrong.Count > 0 ? suppressionWrong : null,
+            dimensions_differ = dimsWrong.Count > 0 ? dimsWrong : null,
+            sketches_edited = sketchesEdited.Count > 0 ? sketchesEdited : null,
             material_before_rollback = matNow.Length == 0 ? null : matNow,
             material_restored = materialRestored, material = cp.Material.Length == 0 ? null : cp.Material,
+            features_in_error = errors.Count > 0 ? errors : null,
             feature_count = after.Count, discarded_newer_checkpoints = dropped,
         });
     }));

@@ -30,12 +30,19 @@ internal static class SketchConstraints
         catch { return 1; }
     }
 
-    /// <summary>The newest sketch feature in the tree (the active sketch while one is open).</summary>
+    /// <summary>The open sketch's feature (which edit_sketch may have opened anywhere in the tree), else the newest sketch feature.</summary>
     public static object? LastSketchFeature(dynamic doc)
     {
+        string? open = null;
+        try { dynamic? active = doc.SketchManager.ActiveSketch; if (active is not null) open = (string)active.Name; }
+        catch { /* fall back to the newest sketch */ }
         object? last = null;
         for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
-            if ((string)f.GetTypeName2() == "ProfileFeature") last = f;
+        {
+            if ((string)f.GetTypeName2() != "ProfileFeature") continue;
+            if (open is not null && string.Equals((string)f.Name, open, StringComparison.OrdinalIgnoreCase)) return f;
+            last = f;
+        }
         return last;
     }
 
