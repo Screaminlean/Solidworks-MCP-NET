@@ -58,6 +58,12 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - Check `volume_change` in the reply: it should be the seed's effect times the number of new copies. Less means some copies went off the part or onto each other, often because the direction is the wrong way round. Roll back to a checkpoint taken before the pattern and repeat with `reverse`. Copies that would change nothing at all are an error, and nothing is left behind.
 - For a through hole, sketch on the face and cut one way (`through_all=true`). `both_directions` with `through_all` is for a sketch plane inside the part.
 
+## Standard holes
+
+- For screw holes and threaded holes use `hole_wizard` rather than a sketched circle and a cut: it sizes the hole from the standard (clearance for the screw, counterbore or countersink for its head, tap drill and thread), and a drawing can call it out. Use a sketched cut for a hole of no standard size.
+- `positions` are model-space points on one planar face, from `get_geometry`; all holes of one call go into that face, normal to it. Use one call per face. `type`: hole (a plain drill size), clearance, counterbore, countersink or tapped. `size` as the standard spells it: ISO 'M6' (or '6' for a 6 mm drill), ANSI Metric tapped 'M6x1.0', ANSI Inch '#10', '1/4' or tapped '1/4-20'.
+- Give `depth` (for a tapped hole, the tap drill depth) or `through_all=true`. For a blind tapped hole, `thread_depth` must be less than `depth`; it defaults to the standard's (twice the diameter), or to 80% of `depth` when that is not less.
+- Check `volume_change`: a through hole of diameter d in a plate of thickness t removes pi*d^2/4*t per hole; `dimensions` in the reply gives the diameters and depths the standard chose. The feature can be copied with `linear_pattern`, `circular_pattern` or `mirror_features`.
 ## Changing an existing part
 
 - `list_dimensions` first (optionally `feature=` one feature) to get the names: sketch dimensions are `D1@Sketch1`, feature dimensions such as an extrude depth or fillet radius are `D1@Boss-Extrude1`. Do not guess names.

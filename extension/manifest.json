@@ -4,7 +4,7 @@
   "display_name": "SolidWorks (.NET)",
   "version": "__VERSION__",
   "description": "__DESCRIPTION__",
-  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, pattern and mirror features, fillet and chamfer edges, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
+  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, pattern and mirror features, add standard Hole Wizard holes, fillet and chamfer edges, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
   "author": {
     "name": "__AUTHOR__"
   },
@@ -51,6 +51,7 @@
     { "name": "linear_pattern", "description": "Copy features in a row or a grid along planes, axes or straight edges, and report the change in volume." },
     { "name": "circular_pattern", "description": "Copy features around an axis, a bore, a circular edge or the axis normal to a standard plane." },
     { "name": "mirror_features", "description": "Mirror features across a plane or a planar face of the part." },
+    { "name": "hole_wizard", "description": "Add standard drilled, clearance, counterbored, countersunk or tapped holes (ISO, ANSI Metric, ANSI Inch) at exact positions on a planar face." },
     { "name": "select_edge", "description": "Select an edge by a 3D point on it (before fillet or chamfer)." },
     { "name": "fillet_edges", "description": "Fillet the currently selected edges." },
     { "name": "chamfer_edges", "description": "Angle-distance chamfer on the currently selected edges. Tangent fillet boundaries may not support a chamfer." },
