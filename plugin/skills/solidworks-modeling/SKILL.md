@@ -50,6 +50,12 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - Do not use SolidWorks' Undo instead: it is not exposed, because what it reverts after API calls cannot be checked.
 - A failed `draw_*` or `draw_shapes` call removes whatever it had drawn, so the sketch is as it was before the call. Fix the failing shape and send the call again.
 
+## Exporting 3D models (STEP, STL)
+
+- `export_model` with an absolute path: `.step`/`.stp` for CAD exchange (`step_schema` AP214 by default, or AP203; SolidWorks 2026 writes AP203 when AP242 is asked for, so the tool rejects AP242 exports), `.stl` for 3D printing (binary, `stl_quality` fine or coarse, or `stl_deviation` for a custom mesh; `unit` sets the STL file unit).
+- Check the reply: STEP reports `file_schema`, `length_unit` and `solids`; STL reports `triangles` and `bbox_matches_model`. An export whose file fails these checks (wrong schema, no solid, a mesh that does not cover the model) is deleted and returned as an error.
+- It never overwrites a file unless `overwrite=true`; do not write to a shared drive without the user asking. The user's SolidWorks export settings are restored afterwards.
+
 ## Rebuilding a part from a PDF drawing
 
 When the user gives a PDF drawing (or asks you to reverse engineer one), use `read_pdf` with its absolute path. Attached PDFs in the chat are not visible to the SolidWorks tools, so ask for the file path if you only have an attachment.

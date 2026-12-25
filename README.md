@@ -128,6 +128,7 @@ The checklist below reflects the current implementation. Future work can be adde
 - [x] Parse ASCII DXF files and report entities, layers, units, bounds, and contours (`read_dxf`).
 - [x] Convert DXF geometry to a sketch, recognizing common profile shapes (`dxf_to_sketch`).
 - [x] Export a selected part outline or drawing to DXF/DWG (`export_dxf`).
+- [x] Export a part or assembly to STEP (AP214, AP203) or STL (binary or ASCII; fine, coarse or custom mesh; any unit), with the written file checked against the model (`export_model`).
 - [x] Read PDF drawings as extracted text and rendered page images, including zoomed regions (`read_pdf`).
 
 ### MCP guidance and packaging
@@ -141,16 +142,16 @@ The checklist below reflects the current implementation. Future work can be adde
 - [ ] Create SolidWorks drawings from a model, including drawing views and documentation elements; investigate automated layouts and drawing verification.
 - [ ] Provide tools to modify existing parts, including inspecting and editing driving dimensions, existing sketches, and feature parameters, and suppressing features.
 - [ ] Add revolve, feature mirror, and linear and circular pattern tools.
-- [ ] Export 3D models to STEP and STL.
 - [ ] Add Hole Wizard support for standard clearance, tapped, countersunk, and counterbored holes.
 - [ ] Investigate a dedicated STA dispatcher for SolidWorks COM calls, including message pumping, object ownership, and shutdown behavior.
 
-## Tools (44)
+## Tools (45)
 
 - **Failures are MCP errors.** Tool failures throw `McpException` (via `Reply.Do`), so the reply has `isError: true`. Plain "[ERROR] ..." text would look like a success to the client.
 - **Shape tools.** `draw_slot` (centre, `pitch` = distance between end-arc centres, `radius`, `orientation`), `draw_rounded_rectangle` (`radius`, or `radius_bl/_br/_tr/_tl`) and `draw_shapes` (a list of `{type, ...}` shapes in ONE call, up to 200). The rebuilt Tote Crane plate is one `draw_shapes` call. Shapes are plain lines and arcs drawn with inference off (`AddToDB`).
 - **Dimensions and constraints.** The shape tools (circle, rectangle, slot, rounded rectangle, and `draw_shapes`) add relations (horizontal, vertical, tangent, equal radii, coincident with the origin) and driving dimensions (size, and position from the sketch origin) by default (`constrain=false` turns it off), so sketches come out fully defined (`Tools/SketchConstraints.cs`, recipes in `Tools/SketchShapes.cs`). Lines, arcs and polygons are settled by `fully_define_sketch` (SolidWorks' `FullyDefineSketch`; `draw_shapes` calls it when needed). Draw, extrude and cut replies report `sketch_definition`; `check_sketches` and `get_model_summary` (`sketches_not_fully_defined`) report it for the whole part. Findings from testing on 2026: `FullyDefineSketch` alone does not dimension from the origin and will not tie a corner at 0,0 to it, the "equal" relation is `sgSAMELENGTH` (not `sgEQUAL`), the sketch status is only reliable on a later call (not straight after drawing in the same call), and `EditRebuild3` exits the sketch.
 - **Checkpoints and rollback.** SolidWorks' `EditUndo2` is deliberately not exposed: its depth is a user setting, API calls do not map one-to-one onto undo steps, and the stack cannot be inspected, so what an undo reverted cannot be checked. `create_checkpoint` records feature IDs (`IFeature.GetID`) and the material instead; `rollback_to_checkpoint` deletes newer features newest first and re-reads the tree (`matches_checkpoint`). Limits: features that existed at the checkpoint and were edited later are not restored; checkpoints are in memory only and are keyed by the document path (or title while unsaved), so saving an unsaved part under a new name loses them; parts only; refused while a sketch is open. A failed `draw_*`/`draw_shapes` call deletes the segments and points it added (`keep_partial=true` on `draw_shapes` keeps them). Findings from testing on 2026: deleting features through `DeleteSelection2` shows no dialog; `swDelete_Absorbed` did not take a cut's sketch with it (rollback deletes it on a later pass); `SetMaterialPropertyName2` with an empty name clears the material; sketch segment IDs are unique only per segment type (a circle and a line both had ID `0,1`), so segments are keyed by type and ID.
+- **3D export (`export_model`).** STEP and STL go through `Extension.SaveAs` with `Silent | Copy`, so the document keeps its own path. The translator options are user preferences: they are set for the export and restored afterwards, including mesh quality, deviation and angle, which SolidWorks rewrites as a side effect of each other (so the quality is restored both first and last). The file is read back; a wrong schema, a STEP without a solid or an STL whose bounding box does not match the model deletes the file and returns an error. Findings from testing on 2026: `swStepAP` takes the plain number (203, 214); 242 is accepted as a setting but an AP203 file is written, so AP242 is rejected by the check; with anything selected (even the feature just created) SaveAs exports only the selection, hence `ClearSelection2`; `swSTLShowInfoOnSave` was on, which would open a dialog; `swSTLDontTranslateToPositive` was off, which would move the mesh away from the model coordinates; STEP has more faces than the model because periodic faces (a hole cylinder) are split in two; SolidWorks writes the STL extension in upper case.
 - **Cheap verification.** `get_model_summary` (per-body size, volume, area, mass, centre of mass, face/edge counts, features in error) and `get_view` (PNG of a standard view, `SaveBMP` converted with SkiaSharp).
 - **`modeling_strategy` MCP prompt and server instructions.** The text is `plugin/skills/solidworks-modeling/SKILL.md`, embedded in the exe, so the plugin skill and the prompt are one file. Edit only that file.
 
@@ -198,6 +199,7 @@ All lengths are converted to metres before COM calls. `unit` is optional everywh
 | `list_checkpoints` | - | compares each checkpoint's feature IDs with the current tree |
 | `rollback_to_checkpoint` | `name=checkpoint` | closes an open sketch, then repeatedly `Feature.Select2` + `Extension.DeleteSelection2(swDelete_Absorbed)` on the newest feature not in the checkpoint; `SetMaterialPropertyName2`; `ForceRebuild3`; re-reads the tree and reports `matches_checkpoint` |
 | `delete_checkpoint` | `name` | in-memory only |
+| `export_model` | `filepath` (.step/.stp/.stl), `step_schema=AP214, stl_binary=true, stl_quality=fine, stl_deviation?, stl_angle=10, unit, overwrite=false` | sets `swStepAP` (75) or the STL preferences (quality 78, units 211, deviation/angle 2/3, binary 69, info 70 off, preview 191 off, don't-translate 71 on, one file 72 on), `ClearSelection2`, `Extension.SaveAs(path, 0, Silent+Copy)`, restores every preference; reads the file back |
 
 End-condition values used: Blind 0, ThroughAll 1, ThroughAllBoth 2, MidPlane 6.
 
@@ -211,7 +213,7 @@ Document templates are resolved from SolidWorks' `GetUserPreferenceStringValue` 
 
 Run on the SolidWorks machine, in order. Fix the first failure before continuing.
 
-1. **Starts and lists tools**: `dotnet run`, then confirm the client sees all 44 tools.
+1. **Starts and lists tools**: `dotnet run`, then confirm the client sees all 45 tools.
 2. **`connect_solidworks`**: SolidWorks attaches/launches, returns revision. If `GetTypeFromProgID` returns null, the COM class isn't registered.
 3. **`get_solidworks_info`**: returns an exe path.
 4. **`create_new_part`**: new part opens in isometric view. Check template resolution if it fails.
@@ -222,6 +224,7 @@ Run on the SolidWorks machine, in order. Fix the first failure before continuing
 9. **`save_document`** (with and without path), **`open_document`**, **`close_document`**, **`list_open_documents`**, **`get_document_info`**.
 10. **`list_features`, `get_sketch_status`**: counts match the feature tree.
 11. **`create_checkpoint` -> cut, fillet, `set_material`, leave a sketch open -> `rollback_to_checkpoint`**: `matches_checkpoint` is true and `get_model_summary` shows the original volume, faces and material. Then, in a sketch with one circle, a `draw_shapes` call whose last shape is invalid (a polygon with 2 sides) removes everything it drew and leaves the circle.
+12. **`export_model`** on a part with a hole and a fillet, with the fillet still selected: STEP AP214 and AP203 report the matching `file_schema`, `length_unit` mm and 1 solid; AP242 fails and leaves no file; STL fine, coarse ASCII and custom in inches all report `bbox_matches_model`; a second export to the same name is refused; the STL and STEP preferences read back unchanged afterwards.
 
 ### Known risk areas
 
