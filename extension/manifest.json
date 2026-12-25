@@ -64,6 +64,7 @@
     { "name": "list_checkpoints", "description": "List the checkpoints saved for the active part and how many features were added since each." },
     { "name": "rollback_to_checkpoint", "description": "Delete every feature added since a checkpoint, restore the material, and verify the feature tree matches." },
     { "name": "delete_checkpoint", "description": "Forget a saved checkpoint without changing the model." },
+    { "name": "export_model", "description": "Export the active part or assembly to STEP (AP214 or AP203) or STL, keeping model coordinates, and check the written file." },
     { "name": "read_pdf", "description": "Read a PDF drawing: page text plus rendered page images, with an optional zoom region for dimensions on large sheets." }
   ],
   "tools_generated": false,
