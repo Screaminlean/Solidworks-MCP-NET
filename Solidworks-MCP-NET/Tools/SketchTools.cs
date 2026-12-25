@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using ModelContextProtocol.Server;
 using Solidworks_MCP_NET.Services;
@@ -63,14 +63,30 @@ public sealed class SketchTools(SolidWorksSession sw)
         // AddToDB bypasses sketch inference/snapping. Without it SolidWorks moves new points onto existing geometry
         // (e.g. an arc centre snaps to a hole's x position), which distorts radii and leaves profiles open.
         sm.AddToDB = true;
+        // A shape is several entities plus relations and dimensions: if any step fails, remove the ones already added.
+        var undo = SketchRollback.Take((object)sm.ActiveSketch);
         try
         {
             bool ok = SketchConstraints.WithoutDimensionPrompt((object)app, () => create(ctx));
             if (!ok) throw new SwException($"Failed to draw {what}.");
             return ($"Drew {what}.", (object?)Definition(ctx));
         }
+        catch (Exception e)
+        {
+            throw new SwException(FailureText(e) + Undo(doc, sm, undo));
+        }
         finally { sm.AddToDB = false; }
     });
+
+    private static string FailureText(Exception e) => e is SwException or ShapeFailure ? e.Message : $"{e.GetType().Name}: {e.Message}";
+
+    /// <summary>Removes what a failed drawing call added, and says what happened.</summary>
+    private static string Undo(dynamic doc, dynamic sm, SketchRollback undo)
+    {
+        dynamic? sketch = sm.ActiveSketch;
+        if (sketch is null) return " The sketch is no longer open, so what this call drew could not be removed.";
+        return ((SketchRollback.Outcome)undo.Undo((object)doc, (object)sketch)).Describe();
+    }
 
     [McpServerTool(Name = "create_sketch"), Description("Create a new sketch on a plane. Falls back to the template's first three reference planes (Front, Top, Right order) if the plane names were renamed or localized.")]
     public string CreateSketch([Description("Front | Top | Right")] string plane = "Front") => Reply.Do(() => sw.Run(app =>
@@ -228,8 +244,9 @@ public sealed class SketchTools(SolidWorksSession sw)
             Units.Meters(x1, unit), Units.Meters(y1, unit), Units.Meters(x2, unit), Units.Meters(y2, unit),
             Units.Meters(radius_bl ?? radius, unit), Units.Meters(radius_br ?? radius, unit), Units.Meters(radius_tr ?? radius, unit), Units.Meters(radius_tl ?? radius, unit))));
 
-    [McpServerTool(Name = "draw_shapes"), Description("Draw many shapes in the active sketch in ONE call (much faster than repeated draw_* calls). Each shape has a type (line, circle, rectangle, arc, polygon, slot, rounded_rectangle) and that type's fields, using the same names as the draw_* tools. Shapes are drawn in order; if one fails the call stops there and the shapes before it remain. With constrain (default) the sketch ends up fully defined: relations plus dimensions from the origin.")]
-    public string Shapes([Description("The shapes to draw, 1-200")] List<ShapeSpec> shapes, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true)
+    [McpServerTool(Name = "draw_shapes"), Description("Draw many shapes in the active sketch in ONE call (much faster than repeated draw_* calls). Each shape has a type (line, circle, rectangle, arc, polygon, slot, rounded_rectangle) and that type's fields, using the same names as the draw_* tools. Shapes are drawn in order; if one fails, everything this call drew is removed so the sketch is as it was before (keep_partial=true keeps the shapes before the failing one instead). With constrain (default) the sketch ends up fully defined: relations plus dimensions from the origin.")]
+    public string Shapes([Description("The shapes to draw, 1-200")] List<ShapeSpec> shapes, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true,
+        [Description("On a failure, keep the shapes drawn before the failing one instead of removing everything this call drew (default false)")] bool keep_partial = false)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
@@ -241,6 +258,7 @@ public sealed class SketchTools(SolidWorksSession sw)
         Func<double, double> toMeters = v => Units.Meters(v, unit);
         var ctx = new DrawCtx(app, doc, sm, constrain);
         sm.AddToDB = true; // bypass sketch inference, see Draw
+        var undo = SketchRollback.Take((object)sm.ActiveSketch);
         try
         {
             SketchConstraints.WithoutDimensionPrompt((object)app, () =>
@@ -249,8 +267,8 @@ public sealed class SketchTools(SolidWorksSession sw)
                 {
                     bool ok;
                     try { ok = s.Draw(ctx, toMeters); }
-                    catch (SwException e) { throw new SwException($"Shape {done + 1} ('{s.Type}'): {e.Message} {done} shape(s) before it were drawn."); }
-                    if (!ok) throw new SwException($"Shape {done + 1} ('{s.Type}') failed in SolidWorks. {done} shape(s) before it were drawn.");
+                    catch (Exception e) { throw new ShapeFailure($"Shape {done + 1} ('{s.Type}'): {FailureText(e)}"); }
+                    if (!ok) throw new ShapeFailure($"Shape {done + 1} ('{s.Type}') failed in SolidWorks.");
                     done++;
                 }
                 // Lines, arcs and polygons have no per-shape recipe: let SolidWorks' Fully Define Sketch settle them. It is not run
@@ -262,7 +280,18 @@ public sealed class SketchTools(SolidWorksSession sw)
                 return true;
             });
         }
+        catch (ShapeFailure e) when (keep_partial)
+        {
+            throw new SwException($"{e.Message} keep_partial is set, so the {done} shape(s) before it remain.");
+        }
+        catch (Exception e)
+        {
+            throw new SwException($"{FailureText(e)}{Undo(doc, sm, undo)} None of the {shapes.Count} shape(s) were kept.");
+        }
         finally { sm.AddToDB = false; }
         return ($"Drew {done} shape(s).", (object?)new { shapes_drawn = done, definition = Definition(ctx) });
     }));
+
+    /// <summary>One shape in draw_shapes failed (as opposed to an unexpected error around the loop).</summary>
+    private sealed class ShapeFailure(string message) : Exception(message);
 }

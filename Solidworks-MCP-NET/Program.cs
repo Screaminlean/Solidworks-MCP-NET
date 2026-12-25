@@ -14,6 +14,7 @@ builder.Logging.AddConsole(consoleLogOptions =>
 });
 
 builder.Services.AddSingleton<SolidWorksSession>();
+builder.Services.AddSingleton<CheckpointStore>();
 builder.Services
     .AddMcpServer(options => options.ServerInstructions = ModelingPrompt.Instructions)
     .WithStdioServerTransport()
