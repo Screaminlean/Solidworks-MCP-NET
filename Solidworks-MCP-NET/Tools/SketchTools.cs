@@ -14,15 +14,15 @@ public sealed class SketchTools(SolidWorksSession sw)
         => (bool)doc.Extension.SelectByID2(name, type, x, y, z, append, mark, new DispatchWrapper(null), 0);
 
     /// <summary>
-    /// Selects the edge/face nearest a model-space point (metres). Tries SelectByID2 first, which is view-dependent
-    /// (hidden geometry is not pickable), then falls back to walking the body topology and selecting the closest
-    /// entity within 0.5 mm, which works regardless of the current view.
+    /// Selects the edge/face a model-space point (metres) lies on. Walks the body topology first and selects the closest
+    /// entity within 0.5 mm, which works regardless of the current view. Only when nothing is that close does it fall back
+    /// to SelectByID2, which picks along the view direction and can return a face or edge in front of the point.
     /// </summary>
     internal static bool SelectEntity(dynamic doc, bool edge, double x, double y, double z, bool append)
     {
-        if (Select(doc, "", edge ? "EDGE" : "FACE", x, y, z, append)) return true;
         dynamic? best = Nearest(doc, edge, x, y, z);
-        return best is not null && (bool)best.Select4(append, new DispatchWrapper(null));
+        if (best is not null && (bool)best.Select4(append, new DispatchWrapper(null))) return true;
+        return Select(doc, "", edge ? "EDGE" : "FACE", x, y, z, append);
     }
 
     /// <summary>
@@ -156,6 +156,12 @@ public sealed class SketchTools(SolidWorksSession sw)
         if (!SelectEntity(doc, false, Units.Meters(x, unit), Units.Meters(y, unit), Units.Meters(z, unit), false))
             throw new SwException("No face found at that point.");
         doc.SketchManager.InsertSketch(true);
+        // SolidWorks opens no sketch on a face it cannot sketch on (a cylinder, a cone, ...) and reports nothing.
+        if (doc.SketchManager.ActiveSketch is null)
+        {
+            doc.ClearSelection2(true);
+            throw new SwException("SolidWorks opened no sketch on the face at that point. Sketches need a flat face: pick a point on one.");
+        }
         return ("Sketch opened on face.", (object?)null);
     }));
 

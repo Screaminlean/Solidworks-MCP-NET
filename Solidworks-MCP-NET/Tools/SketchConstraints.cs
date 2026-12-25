@@ -166,8 +166,10 @@ internal static class SketchConstraints
     public static FullyDefineResult FullyDefine(dynamic app, dynamic doc, dynamic sm, bool dimensions)
     {
         dynamic sketch = sm.ActiveSketch ?? throw new SwException("No active sketch. Call create_sketch first.");
+        // No shortcut when the status already reads fully defined: right after geometry is added to a sketch reopened with
+        // edit_sketch, SolidWorks still reports the status it had before (3) until the sketch is solved, so skipping
+        // here left new centerlines under defined. On a sketch that really is fully defined this adds nothing.
         int before = Status(sketch);
-        if (before == 3) return new FullyDefineResult(before, before, 0); // nothing to add
         object? origin = Origin(doc);
         if (dimensions && origin is null) throw new SwException("Could not find the sketch origin to dimension from.");
 
