@@ -1,6 +1,6 @@
 ---
 name: solidworks-modeling
-description: Model parts in a running SolidWorks through the solidworks MCP tools. Use when the user asks to create, sketch, extrude, cut, fillet or chamfer a part, to make a sheet metal part (a bent or folded bracket, enclosure, cover or channel, a flat pattern or blank to laser cut), to rebuild a part from a PDF drawing, or to inspect an open SolidWorks model.
+description: Model parts in a running SolidWorks through the solidworks MCP tools. Use when the user asks to create, sketch, extrude, cut, revolve, sweep, loft, fillet or chamfer a part (a pipe, handle, spring, nozzle or transition between shapes), to make a sheet metal part (a bent or folded bracket, enclosure, cover or channel, a flat pattern or blank to laser cut), to rebuild a part from a PDF drawing, or to inspect an open SolidWorks model.
 ---
 
 # SolidWorks modeling
@@ -65,6 +65,14 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - `reference` and `second` are `Front`, `Top`, `Right`, another plane's name, or `face:x,y,z`; `edge` and `points` are points from `get_geometry` (corners are edge start and end points). Never guess them.
 - Give the plane a `name` that says what it is for, such as `Bracket Angle`. Then `create_sketch` with `plane` set to that name, and `get_sketch_orientation` before drawing, because the sketch axes of a new plane are not the model axes. Check that the `normal` and `point_on_plane` in the reply are where you meant; if not, roll back to a checkpoint taken before it and make it again with `flip`.
 - Planes are features: `rollback_to_checkpoint` removes them, and their distance or angle can be changed with `list_dimensions` and `set_dimensions`.
+
+## Sweeps and lofts
+
+- Use `sweep` for a constant cross-section along a path (pipes, tubes, handles, rails, wire, grooves along a curve) and `loft` for a shape that changes between cross-sections (a square-to-round transition, a tapered nozzle, a hull). Use extrude or revolve instead when they can make the shape: a straight constant prism is an extrude, a shape turned about an axis is a revolve.
+- Every input is its own sketch, closed with `close_sketch`, and named in the call (`Sketch1`, from `list_features`). A sketch can feed only one feature.
+- Sweep path: one chain of lines and arcs end to end in one sketch (`draw_shapes` with `line` and `arc` shapes), open or closed. Make each bend radius larger than half the profile's width, or the sweep cuts into itself and fails. Round profile (pipe, wire, bore along a path): pass `circle_diameter` and no profile sketch. Any other profile: a closed sketch on a plane across the start of the path, normally `create_plane` with `normal_to_edge` or a standard plane the path starts square to, with the profile centred on the path's start point. `twist` turns the profile along the path; `cut=true` removes material (a groove or a curved bore). To change the profile's size along the path (a horn, a tapered handle), add `guide_curves`: sketches that start on the profile's edge or a corner. Draw such a profile with `constrain=false`, because a profile whose size is dimensioned cannot follow a guide (the tool refuses it). `both_directions` sweeps both ways from a profile in the middle of the path.
+- Loft: each profile is a closed sketch on its own plane (`create_plane` offsets, e.g. `offset` 30 from `Top`), listed in order from one end to the other. Draw the profiles with the same number of corners in matching places, so the loft does not twist; a circle lofts to any shape. `guide_curves` shape the sides between profiles: each guide must pass through a corner or edge of every profile. `cut=true` makes a tapered or shaped hole; `closed=true` joins the last profile back to the first.
+- Check `volume_change`: a round profile of diameter d along a path of length L gives pi*d^2/4*L (the length of an arc of radius r over a quarter turn is pi*r/2); a loft between two similar parallel profiles of areas A1 and A2 at a distance h gives h/3*(A1 + A2 + sqrt(A1*A2)). A sweep or loft that comes out in error is removed again; read the message, fix the sketches and repeat.
 
 ## Standard holes
 

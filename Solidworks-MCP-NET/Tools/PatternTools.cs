@@ -36,7 +36,7 @@ public sealed class PatternTools(SolidWorksSession sw)
     /// <summary>A resolved reference: a feature (plane or axis) or a model edge or face.</summary>
     private sealed record Picked(string Description, object Entity, bool IsFeature);
 
-    private static dynamic Part(SolidWorksSession sw, dynamic app)
+    internal static dynamic Part(SolidWorksSession sw, dynamic app)
     {
         dynamic doc = sw.ActiveDoc(app);
         if ((int)doc.Com("GetType")! != 1) throw new SwException("The active document is not a part.");
@@ -151,7 +151,7 @@ public sealed class PatternTools(SolidWorksSession sw)
         return p.IsFeature ? (bool)entity.Select2(true, mark) : SketchTools.SelectWithMark(docObj, entity, mark);
     }
 
-    private static bool Delete(object docObj, object featObj)
+    internal static bool Delete(object docObj, object featObj)
     {
         dynamic doc = docObj;
         dynamic feat = featObj;
@@ -177,7 +177,7 @@ public sealed class PatternTools(SolidWorksSession sw)
     /// Creates the feature (selection already made), then checks it. A null result or a feature in error is an
     /// error, after removing what the call added. Otherwise reports the change in volume.
     /// </summary>
-    private static (string, object?) Build(object docObj, string what, string? unit, List<string> createdAxes, string hint,
+    internal static (string, object?) Build(object docObj, string what, string? unit, List<string> createdAxes, string hint,
         string? unknownErrorText, Func<object?> create, object? details)
     {
         dynamic doc = docObj;
