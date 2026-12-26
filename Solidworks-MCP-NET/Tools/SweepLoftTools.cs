@@ -23,30 +23,43 @@ public sealed class SweepLoftTools(SolidWorksSession sw)
 
     private sealed record Sk(string Name, string Definition, dynamic Feature);
 
-    /// <summary>A sketch by name: it exists, is a 2D (or, if allowed, 3D) sketch, is listed once and no feature uses it yet.</summary>
+    /// <summary>
+    /// A sketch by name: it exists, is a 2D sketch (or, if allowed, a 3D sketch or a helix), is listed once and no feature
+    /// uses it yet. A helix reports the definition of the sketch it was made from.
+    /// </summary>
     private static Sk Sketch(List<ModelState.Feat> feats, string? name, string param, bool allow3D, HashSet<int> taken)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new SwException($"{param} is required: the name of a sketch, from list_features.");
         var f = ModelState.Find(feats, name);
         if (f is null)
         {
-            var sketches = feats.Where(x => x.Type is "ProfileFeature" or "3DProfileFeature").Select(x => x.Name).ToList();
-            throw new SwException($"No sketch named '{name}'. Sketches: {(sketches.Count > 0 ? string.Join(", ", sketches) : "none")}.");
+            var sketches = feats.Where(x => x.Type is "ProfileFeature" or "3DProfileFeature" || (allow3D && x.Type == "Helix")).Select(x => x.Name).ToList();
+            throw new SwException($"No sketch named '{name}'. {(allow3D ? "Sketches and helixes" : "Sketches")}: {(sketches.Count > 0 ? string.Join(", ", sketches) : "none")}.");
         }
-        bool ok = f.Type == "ProfileFeature" || (allow3D && f.Type == "3DProfileFeature");
-        if (!ok) throw new SwException($"'{f.Name}' is a {f.Type}, not a {(allow3D ? "sketch" : "2D sketch")}.");
+        bool ok = f.Type == "ProfileFeature" || (allow3D && f.Type is "3DProfileFeature" or "Helix");
+        if (!ok) throw new SwException($"'{f.Name}' is a {f.Type}, not a {(allow3D ? "sketch or helix" : "2D sketch")}.");
         if (!taken.Add(f.Id)) throw new SwException($"'{f.Name}' is named twice. Each input needs its own sketch.");
         if (((dynamic)f.Feature).GetChildren() is object[] { Length: > 0 } users)
-            throw new SwException($"{f.Name} is already used by {string.Join(", ", users.Select(u => (string)((dynamic)u).Name))}. Draw a new sketch.");
+            throw new SwException($"{f.Name} is already used by {string.Join(", ", users.Select(u => (string)((dynamic)u).Name))}. Draw a new {(f.Type == "Helix" ? "helix" : "sketch")}.");
         string definition = "unknown";
-        try { definition = SketchConstraints.StatusName(SketchConstraints.Status(((dynamic)f.Feature).GetSpecificFeature2())); } catch { /* reported as unknown */ }
+        try
+        {
+            dynamic source = f.Feature;
+            if (f.Type == "Helix" && source.GetParents() is object[] parents)
+                source = parents.Cast<dynamic>().First(p => (string)p.GetTypeName2() == "ProfileFeature");
+            definition = SketchConstraints.StatusName(SketchConstraints.Status(source.GetSpecificFeature2()));
+        }
+        catch { /* reported as unknown */ }
         return new Sk(f.Name, definition, f.Feature);
     }
 
+    /// <summary>
+    /// Selects through the feature: found by testing, SelectByID2 with type "3DSKETCH" does not select a 3D sketch, while
+    /// Feature.Select2 selects any sketch or helix, with the mark.
+    /// </summary>
     private static void SelectSketch(dynamic doc, Sk s, int mark, string role)
     {
-        string type = (string)s.Feature.GetTypeName2() == "3DProfileFeature" ? "3DSKETCH" : "SKETCH";
-        if (!SketchTools.Select(doc, s.Name, type, append: true, mark: mark)) throw new SwException($"Could not select the {role} {s.Name}.");
+        if (!(bool)s.Feature.Select2(true, mark)) throw new SwException($"Could not select the {role} {s.Name}.");
     }
 
     /// <summary>A note for the reply naming the sketches that are not fully defined.</summary>
@@ -80,13 +93,14 @@ public sealed class SweepLoftTools(SolidWorksSession sw)
 
     [McpServerTool(Name = "sweep"), Description(
         "Sweep a profile along a path, as a boss or a cut: a pipe, handle, rail, spring or groove. The path is its own sketch: open " +
-        "(lines and arcs end to end, e.g. draw_shapes lines plus a tangent arc) or closed, on any plane, or a 3D sketch. The profile is " +
+        "(lines and arcs end to end, e.g. draw_shapes lines plus a tangent arc) or closed, on any plane, or a 3D sketch (create_3d_sketch) " +
+        "or a helix (the helix tool, for a spring or thread). The profile is " +
         "a closed sketch on a plane that crosses the path, normally at the path's start and normal to it (create_plane with " +
         "normal_to_edge or an offset plane), or leave profile empty and give circle_diameter for a round profile centred on the path, " +
         "which needs no profile sketch at all. The path must not make the profile cut into itself (bend radius more than the profile's " +
         "half-width). Verify with get_model_summary: a circle of diameter d swept along a path of length L has volume pi*d^2/4*L.")]
     public string Sweep(
-        [Description("The path sketch's name, from list_features")] string path,
+        [Description("The path: a sketch, 3D sketch or helix name, from list_features")] string path,
         [Description("The profile sketch's name. Leave empty and give circle_diameter for a round profile")] string? profile = null,
         [Description("Diameter of a round profile centred on the path, instead of a profile sketch")] double? circle_diameter = null,
         [Description("Cut material instead of adding it (default false)")] bool cut = false,

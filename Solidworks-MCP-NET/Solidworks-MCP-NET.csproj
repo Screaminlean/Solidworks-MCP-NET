@@ -13,7 +13,7 @@
     <!-- Variables -->
     <!--Keep version as 3 parts: major.minor.patch, no build or revision numbers-->
     <!--Update this version whenever the server or plugin changes-->
-    <Var-Version>1.10.0</Var-Version>
+    <Var-Version>1.11.0</Var-Version>
     <Var-Title>Solidworks-MCP-NET</Var-Title>
 
     <!-- Basic Assembly Metadata -->

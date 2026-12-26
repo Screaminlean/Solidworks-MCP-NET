@@ -39,7 +39,7 @@ internal static class SketchConstraints
         object? last = null;
         for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
         {
-            if ((string)f.GetTypeName2() != "ProfileFeature") continue;
+            if ((string)f.GetTypeName2() is not ("ProfileFeature" or "3DProfileFeature")) continue;
             if (open is not null && string.Equals((string)f.Name, open, StringComparison.OrdinalIgnoreCase)) return f;
             last = f;
         }

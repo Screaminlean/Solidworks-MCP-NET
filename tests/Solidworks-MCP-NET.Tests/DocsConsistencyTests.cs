@@ -10,7 +10,7 @@ public partial class DocsConsistencyTests
     private static readonly SortedSet<string> Declared = [.. Repo.DeclaredTools.Keys];
 
     // snake_case words in the docs that are not tools: reply fields and the MCP prompt
-    private static readonly HashSet<string> NotTools = ["fully_defined", "get_prompt", "modeling_strategy"];
+    private static readonly HashSet<string> NotTools = ["fully_defined", "get_prompt", "modeling_strategy", "fillet_radius"];
 
     [Fact]
     public void Every_tool_has_a_description()

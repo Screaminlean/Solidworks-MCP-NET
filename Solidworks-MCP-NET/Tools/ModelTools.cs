@@ -45,7 +45,7 @@ public sealed class ModelTools(SolidWorksSession sw)
         for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
         {
             features++;
-            if ((string)f.GetTypeName2() == "ProfileFeature")
+            if ((string)f.GetTypeName2() is "ProfileFeature" or "3DProfileFeature")
                 try
                 {
                     string def = SketchConstraints.StatusName(SketchConstraints.Status(f.GetSpecificFeature2()));
