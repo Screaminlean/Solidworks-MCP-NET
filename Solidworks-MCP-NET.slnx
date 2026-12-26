@@ -1,3 +1,7 @@
 <Solution>
   <Project Path="Solidworks-MCP-NET/Solidworks-MCP-NET.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/Solidworks-MCP-NET.Tests/Solidworks-MCP-NET.Tests.csproj" />
+    <Project Path="tests/Solidworks-MCP-NET.LiveTests/Solidworks-MCP-NET.LiveTests.csproj" />
+  </Folder>
 </Solution>

@@ -29,6 +29,9 @@ jobs:
           if ($tag -ne "v$version") { throw "Tag '$tag' does not match the csproj version '$version'. Bump <Var-Version> or tag v$version." }
           "Releasing $version"
 
+      - name: Test
+        run: dotnet test tests/Solidworks-MCP-NET.Tests/Solidworks-MCP-NET.Tests.csproj -c Release -warnaserror
+
       - name: Publish and package (Release)
         run: dotnet publish Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -c Release -warnaserror
 

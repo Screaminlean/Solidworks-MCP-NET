@@ -40,6 +40,8 @@ The server communicates over MCP stdio. Do not write normal output to `stdout`; 
 Changes that affect modeling should be tested against a real SolidWorks installation when available. At minimum:
 
 - Run the Debug build and Release build.
+- Run `dotnet test tests/Solidworks-MCP-NET.Tests/Solidworks-MCP-NET.Tests.csproj` (no SolidWorks needed; CI runs it too).
+- With SolidWorks running and no documents open, run `dotnet test tests/Solidworks-MCP-NET.LiveTests/Solidworks-MCP-NET.LiveTests.csproj`.
 - Start the server and verify MCP tool discovery.
 - Exercise the smallest relevant workflow from the README test checklist.
 - Verify the generated packages with `dotnet publish ... -c Release` without setting `SkipPackageBundles=true`.

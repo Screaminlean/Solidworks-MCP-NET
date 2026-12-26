@@ -345,7 +345,7 @@ internal static class DxfParser
         for (int q = 0; q < 4; q++)   // include the quadrant extremes the arc passes through
         {
             double a = q * Math.PI / 2;
-            double aa = a; while (aa < s) aa += 2 * Math.PI;
+            double aa = a + Math.Ceiling((s - a) / (2 * Math.PI)) * 2 * Math.PI;   // the first turn of a at or after s, also when s is negative (bulge arcs start at -180..180)
             if (aa <= e)
             {
                 double px = cx + r * Math.Cos(a), py = cy + r * Math.Sin(a);

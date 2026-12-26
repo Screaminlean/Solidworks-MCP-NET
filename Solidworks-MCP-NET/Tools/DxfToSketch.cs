@@ -10,9 +10,9 @@ public sealed class DxfToSketchTools(SolidWorksSession sw)
 {
     private const int MaxContours = 500;
 
-    private abstract record Shape;
-    private sealed record RoundedRect(double X1, double Y1, double X2, double Y2, double Rbl, double Rbr, double Rtr, double Rtl) : Shape;
-    private sealed record SlotShape(double Cx, double Cy, double Pitch, double R, bool Vertical) : Shape;
+    internal abstract record Shape;
+    internal sealed record RoundedRect(double X1, double Y1, double X2, double Y2, double Rbl, double Rbr, double Rtr, double Rtl) : Shape;
+    internal sealed record SlotShape(double Cx, double Cy, double Pitch, double R, bool Vertical) : Shape;
 
     [McpServerTool(Name = "dxf_to_sketch"), Description(
         "Draw the geometry of a .dxf file into the ACTIVE sketch (call create_sketch or create_sketch_on_face first), fully dimensioned and constrained. " +
@@ -122,7 +122,8 @@ public sealed class DxfToSketchTools(SolidWorksSession sw)
 
     private static bool AngleIs(double a, double target) { double d = Math.Abs(Mod360(a) - target); return Math.Min(d, 360 - d) < 0.01; }
 
-    private static Shape? Recognise(DxfLoop loop, double tol)
+    /// <summary>A closed contour as a rectangle (corner radii 0 when plain), a rounded rectangle or a slot; null for anything else.</summary>
+    internal static Shape? Recognise(DxfLoop loop, double tol)
     {
         var segs = loop.Members!;
         var lines = segs.Where(s => !s.IsArc).ToList();
