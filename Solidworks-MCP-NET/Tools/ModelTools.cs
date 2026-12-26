@@ -32,7 +32,8 @@ public sealed class ModelTools(SolidWorksSession sw)
         int type = (int)doc.Com("GetType")!;
         string title = doc.GetTitle();
         if (type != 1)
-            return ("Active document is not a part; no body summary.", (object?)new { title, type = type == 2 ? "Assembly" : "Drawing" });
+            return (type == 2 ? "Active document is an assembly: use check_assembly for its components, mates, interferences, volume and mass."
+                : "Active document is not a part; no body summary.", (object?)new { title, type = type == 2 ? "Assembly" : "Drawing" });
 
         double k = Units.Meters(1, unit);
         double L(double v) => Math.Round(v / k, 3);

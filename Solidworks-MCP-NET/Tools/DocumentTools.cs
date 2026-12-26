@@ -9,14 +9,20 @@ public sealed class DocumentTools(SolidWorksSession sw)
 {
     private static readonly Dictionary<int, string> TypeNames = new() { [0] = "None", [1] = "Part", [2] = "Assembly", [3] = "Drawing" };
 
-    [McpServerTool(Name = "connect_solidworks"), Description("Connect to SolidWorks. Launches if not running.")]
+    [McpServerTool(Name = "connect_solidworks"), Description(
+        "Connect to SolidWorks. Launches if not running. Reports SolidWorks' memory, thread and handle use, with a warning to save " +
+        "and restart SolidWorks when it is high: pass that warning on to the user.")]
     public string Connect() => Reply.Do(() =>
     {
         sw.Connect();
-        return ($"Connected to SolidWorks (revision {sw.Revision()}).", null);
+        var (usage, warning) = SolidWorksResources.Check();
+        return ($"Connected to SolidWorks (revision {sw.Revision()}).{(warning is null ? "" : " Warning: " + warning)}",
+            (object?)new { resources = usage, warning });
     });
 
-    [McpServerTool(Name = "get_solidworks_info"), Description("Get SolidWorks installation information.")]
+    [McpServerTool(Name = "get_solidworks_info"), Description(
+        "Get SolidWorks installation information, and how much memory, threads and handles a running SolidWorks uses, with a " +
+        "warning to save and restart it when that is high (SolidWorks keeps resources from every document window it has shown).")]
     public string Info() => Reply.Do(() =>
     {
         var type = Type.GetTypeFromProgID("SldWorks.Application");
@@ -25,7 +31,9 @@ public sealed class DocumentTools(SolidWorksSession sw)
             .OpenSubKey(@"SldWorks.Application\CLSID")?.GetValue(null) as string) is { } clsid
             ? Microsoft.Win32.Registry.ClassesRoot.OpenSubKey($@"CLSID\{clsid}\LocalServer32")?.GetValue(null) as string
             : null;
-        return ("SolidWorks is installed.", new { exe_path = exe, clsid = type.GUID.ToString() });
+        var (usage, warning) = SolidWorksResources.Check();
+        return ($"SolidWorks is installed{(usage is null ? " (not running)" : "")}.{(warning is null ? "" : " Warning: " + warning)}",
+            new { exe_path = exe, clsid = type.GUID.ToString(), running = usage is not null, resources = usage, warning });
     });
 
     [McpServerTool(Name = "create_new_part"), Description("Create a new part document.")]

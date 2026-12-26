@@ -4,7 +4,7 @@
   "display_name": "SolidWorks (.NET)",
   "version": "__VERSION__",
   "description": "__DESCRIPTION__",
-  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, create reference planes (offset, angled, mid, through points, normal to an edge), draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, sweep profiles along 2D and 3D paths and helixes (springs, bent tube) and loft between sections, draw splines, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges, hems, tabs and sketched bends, change their thickness, radius and K-factor, and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
+  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, insert components into assemblies, mate them by faces and planes and check them for interference and mate errors, sketch on planes or faces, create reference planes (offset, angled, mid, through points, normal to an edge), draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, sweep profiles along 2D and 3D paths and helixes (springs, bent tube) and loft between sections, draw splines, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges, hems, tabs and sketched bends, change their thickness, radius and K-factor, and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
   "author": {
     "name": "__AUTHOR__"
   },
@@ -21,8 +21,8 @@
     }
   },
   "tools": [
-    { "name": "connect_solidworks", "description": "Connect to SolidWorks. Launches it if not running." },
-    { "name": "get_solidworks_info", "description": "Get SolidWorks installation information." },
+    { "name": "connect_solidworks", "description": "Connect to SolidWorks, launching it if not running, and report its memory, thread and handle use, warning when high." },
+    { "name": "get_solidworks_info", "description": "Get SolidWorks installation information and how much memory, threads and handles it uses." },
     { "name": "create_new_part", "description": "Create a new part document." },
     { "name": "create_new_assembly", "description": "Create a new assembly document." },
     { "name": "open_document", "description": "Open an existing SolidWorks document." },
@@ -91,7 +91,15 @@
     { "name": "rollback_to_checkpoint", "description": "Delete every feature added since a checkpoint, restore dimension values, suppression and material, and verify the part matches." },
     { "name": "delete_checkpoint", "description": "Forget a saved checkpoint without changing the model." },
     { "name": "export_model", "description": "Export the active part or assembly to STEP (AP214 or AP203) or STL, keeping model coordinates, and check the written file." },
-    { "name": "read_pdf", "description": "Read a PDF drawing: page text plus rendered page images, with an optional zoom region for dimensions on large sheets." }
+    { "name": "read_pdf", "description": "Read a PDF drawing: page text plus rendered page images, with an optional zoom region for dimensions on large sheets." },
+    { "name": "insert_component", "description": "Insert a saved part or subassembly into the active assembly, with its origin at a point and an optional rotation." },
+    { "name": "move_component", "description": "Move, turn, fix or free a component of the active assembly." },
+    { "name": "list_components", "description": "List the components of the active assembly with their file, position, rotation, and whether they are fixed and fully defined." },
+    { "name": "get_component_faces", "description": "List a component's faces, numbered for mates, with points, normals, axes and radii in assembly coordinates, and its planes." },
+    { "name": "add_mate", "description": "Mate two components by faces or planes: coincident, concentric, parallel, perpendicular, tangent, distance or angle; a bad mate is removed again." },
+    { "name": "edit_mate", "description": "Change the distance or angle of a mate, putting the old value back if a mate goes into error." },
+    { "name": "remove_from_assembly", "description": "Remove components or mates from the active assembly; a component's mates go with it." },
+    { "name": "check_assembly", "description": "Check the active assembly: component definitions, mates in error, interferences with their volume, total volume, mass and size." }
   ],
   "tools_generated": false,
   "compatibility": {
