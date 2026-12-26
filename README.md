@@ -10,6 +10,10 @@
 
 A C#/.NET MCP server that drives SolidWorks through COM over stdio. Create and inspect parts and assemblies, build sketches and features, and read engineering drawings.
 
+**Watch it in action:**
+
+[![Solidworks-MCP-NET video on YouTube](https://img.youtube.com/vi/dq_3fY-ByK4/hqdefault.jpg)](https://www.youtube.com/watch?v=dq_3fY-ByK4)
+
 The server uses MCP over standard input/output and is not tied to Claude. Other MCP clients can use it if they support stdio servers on Windows; the `.mcpb` extension and plugin zip are Claude-specific packages.
 
 **Live-verified against SolidWorks 2026 revision 34.0.0.5070.** The server initialized over stdio and discovered all 79 tools; a temporary part was created and closed without saving; a 100 x 50 x 10 mm rectangle extrusion completed, and `get_model_summary` reported one body, the expected dimensions and volume, and no feature errors. This verifies a representative workflow, not every tool or parameter combination. Key SolidWorks integration findings: the built-in `dynamic` COM binder fails with `TYPE_E_ELEMENTNOTFOUND` on every call, so `Services/ComDispatch.cs` uses `InvokeMember`/IDispatch directly; `FeatureFillet3` requires 14 arguments; `SaveAs` `ExportData` is passed as `DispatchWrapper(null)`.
