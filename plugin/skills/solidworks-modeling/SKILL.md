@@ -12,7 +12,7 @@ Drives SolidWorks 2021 SP4 or newer on the same Windows machine through the `sol
 1. `connect_solidworks`, then `create_new_part` (or `open_document`). Before editing an existing model, `list_open_documents` and `get_model_summary` to see what is there.
 2. Decide how the part is made before the first sketch. If it is bent or folded from sheet or plate (see "Sheet metal" below for the signs), follow the sheet metal workflow instead of this one. Otherwise build feature by feature, the way a SolidWorks user would: a simple base profile (usually `draw_rectangle` or `draw_circle`) on a reference plane, `extrude_sketch`, then fillets and chamfers on the edges, then a sketch on a face for holes and slots and `cut_extrude`. Each feature stays small, editable and named in the tree. Extrude closes the sketch itself.
 3. For cuts on a face: `get_geometry`, then `create_sketch_on_face` with a face `point`, draw, `cut_extrude`.
-4. For fillets and chamfers: `get_geometry`, `select_edge` with an edge `point` (use `append=true` for more edges), then `fillet_edges` or `chamfer_edges`.
+4. For fillets and chamfers: `get_geometry`, `select_edge` with an edge `point` (use `append=true` for more edges), then `fillet_edges` or `chamfer_edges`. An edge's `point` lies halfway along it; take a hole's rim from the edges of type `circle`, whose `center` and `radius` say which hole it is.
 5. Assign the material if the user names one or the drawing specifies it: `list_materials` (filter, for example "6061") then `set_material` with the exact name. Mass in `get_model_summary` is only meaningful after this.
 6. Confirm the sketches are fully defined (`check_sketches`), verify the geometry (see below), then `save_document` with a full path to keep the result.
 
@@ -57,6 +57,14 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - Take `edge:` and `face:` points from `get_geometry`. Never guess them.
 - Check `volume_change` in the reply: it should be the seed's effect times the number of new copies. Less means some copies went off the part or onto each other, often because the direction is the wrong way round. Roll back to a checkpoint taken before the pattern and repeat with `reverse`. Copies that would change nothing at all are an error, and nothing is left behind.
 - For a through hole, sketch on the face and cut one way (`through_all=true`). `both_directions` with `through_all` is for a sketch plane inside the part.
+
+## Reference planes
+
+- A sketch goes on a standard plane (`create_sketch`) or a flat face of the part (`create_sketch_on_face`) whenever one is where the sketch belongs. Make a plane with `create_plane` only when neither is: an angled boss, cut or hole; a feature that starts at a distance from a face; a profile at the end of an edge; a symmetry plane that is not Front, Top or Right.
+- Methods: `offset` (a `distance` from `reference`; from a face it goes away from the part, `flip` goes the other way), `angle` (`reference` turned by `angle` degrees about a straight `edge` that lies in the new plane; `flip` turns it the other way), `mid` (halfway between `reference` and `second`, for `mirror_features` across the middle of a part), `three_points` (three corners), `normal_to_edge` (across an `edge` at a corner on it), `parallel_through_point` (parallel to `reference` through a corner).
+- `reference` and `second` are `Front`, `Top`, `Right`, another plane's name, or `face:x,y,z`; `edge` and `points` are points from `get_geometry` (corners are edge start and end points). Never guess them.
+- Give the plane a `name` that says what it is for, such as `Bracket Angle`. Then `create_sketch` with `plane` set to that name, and `get_sketch_orientation` before drawing, because the sketch axes of a new plane are not the model axes. Check that the `normal` and `point_on_plane` in the reply are where you meant; if not, roll back to a checkpoint taken before it and make it again with `flip`.
+- Planes are features: `rollback_to_checkpoint` removes them, and their distance or angle can be changed with `list_dimensions` and `set_dimensions`.
 
 ## Standard holes
 

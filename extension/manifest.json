@@ -4,7 +4,7 @@
   "display_name": "SolidWorks (.NET)",
   "version": "__VERSION__",
   "description": "__DESCRIPTION__",
-  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
+  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, create reference planes (offset, angled, mid, through points, normal to an edge), draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
   "author": {
     "name": "__AUTHOR__"
   },
@@ -31,7 +31,8 @@
     { "name": "get_document_info", "description": "Get information about the active document." },
     { "name": "list_open_documents", "description": "List all open documents." },
     { "name": "set_units", "description": "Set the default unit for dimensions (mm, inch, m, cm, ft)." },
-    { "name": "create_sketch", "description": "Create a new sketch on the Front, Top or Right plane." },
+    { "name": "create_sketch", "description": "Create a new sketch on the Front, Top or Right plane, or on another plane by its name." },
+    { "name": "create_plane", "description": "Create a reference plane: offset, at an angle about an edge, midway, through three corners, normal to an edge, or parallel through a corner." },
     { "name": "create_sketch_on_face", "description": "Create a new sketch on a body face picked by a 3D point on it." },
     { "name": "close_sketch", "description": "Close the active sketch and report any feature in error after it rebuilds." },
     { "name": "get_sketch_status", "description": "Get diagnostic info about the active sketch (including how well defined it is) and the feature tree." },
@@ -60,7 +61,7 @@
     { "name": "fillet_edges", "description": "Fillet the currently selected edges." },
     { "name": "chamfer_edges", "description": "Angle-distance chamfer on the currently selected edges. Tangent fillet boundaries may not support a chamfer." },
     { "name": "list_features", "description": "List all features in the model." },
-    { "name": "get_geometry", "description": "Report body bounding box, faces and edges with on-surface points, in model-space coordinates." },
+    { "name": "get_geometry", "description": "Report body bounding box, faces and edges with on-surface points (and the centre and radius of arcs and circles), in model-space coordinates." },
     { "name": "draw_slot", "description": "Draw a slot (two lines and two semicircular ends) by centre, pitch and radius." },
     { "name": "draw_rounded_rectangle", "description": "Draw a rectangle with one radius for all corners or a radius per corner." },
     { "name": "draw_shapes", "description": "Draw many sketch shapes (lines, centerlines, circles, rectangles, arcs, polygons, slots, rounded rectangles) in one call; a failure removes everything the call drew." },
