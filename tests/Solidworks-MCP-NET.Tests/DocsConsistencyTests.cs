@@ -60,7 +60,7 @@ public partial class DocsConsistencyTests
     public void The_skill_names_only_tools_that_exist()
     {
         // `verb_noun` words in backticks whose verb starts a real tool name, such as `create_plane` or `draw_shapes`
-        var verbs = Declared.Select(n => n[..n.IndexOf('_')]).ToHashSet();
+        var verbs = Declared.Select(n => n.Split('_')[0]).ToHashSet();   // a one-word tool such as `sweep` is its own verb
         var unknown = BacktickWord().Matches(Repo.Read("plugin", "skills", "solidworks-modeling", "SKILL.md"))
             .Select(m => m.Groups[1].Value)
             .Where(w => verbs.Contains(w[..w.IndexOf('_')]) && !Declared.Contains(w) && !NotTools.Contains(w))
