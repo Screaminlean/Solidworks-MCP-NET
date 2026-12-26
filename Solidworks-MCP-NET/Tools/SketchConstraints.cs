@@ -9,9 +9,12 @@ namespace Solidworks_MCP_NET.Tools;
 /// </summary>
 internal static class SketchConstraints
 {
-    // swSketchFullyDefineRelationType_e: Horizontal | Vertical | Tangent | Concentric | Coincident. Equal/Parallel/
-    // Perpendicular/Colinear are left out so unrelated features are not tied to each other by coincidence.
-    private const int RelationMask = 1 | 2 | 4 | 8 | 64 | 512;
+    // FullyDefineSketch relation mask: Horizontal | Vertical | Tangent | Concentric | Coincident. Equal, Perpendicular and
+    // Collinear are left out so unrelated features are not tied to each other by coincidence. Bit values found by testing
+    // on SolidWorks 2026, one bit at a time: 1 equal, 2 horizontal, 4 vertical, 8 tangent, 16 perpendicular, 32 collinear,
+    // 64 concentric, 512 coincident (128 and 256 added nothing). 1.12.0 and earlier passed 1 as if it were horizontal,
+    // so two steps of a profile with the same height were tied by an equal relation instead of each getting a dimension.
+    internal const int RelationMask = 2 | 4 | 8 | 64 | 512;
 
     public static string StatusName(int code) => code switch
     {
@@ -28,6 +31,53 @@ internal static class SketchConstraints
     {
         try { return Convert.ToInt32(sketch.GetConstrainedStatus()); }
         catch { return 1; }
+    }
+
+    /// <summary>
+    /// Every sketch feature of the part: the ones in the feature list, plus sketches held only as sub-features (a Hole
+    /// Wizard's placement and profile sketches are not in the FirstFeature/GetNextFeature list), each once, in tree order.
+    /// </summary>
+    public static List<dynamic> AllSketchFeatures(dynamic doc)
+    {
+        var list = new List<dynamic>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(dynamic f)
+        {
+            if ((string)f.GetTypeName2() is not ("ProfileFeature" or "3DProfileFeature")) return;
+            if (seen.Add((string)f.Name)) list.Add(f);
+        }
+        for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
+        {
+            Add(f);
+            try { for (dynamic? sf = f.GetFirstSubFeature(); sf is not null; sf = sf.GetNextSubFeature()) Add(sf); }
+            catch { /* a feature type without sub-features */ }
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Ties each point of a points-only sketch that lies on a sketch axis to the origin: coincident at the origin, a
+    /// vertical-points relation when x is 0, a horizontal-points relation when y is 0. FullyDefineSketch cannot dimension a
+    /// distance of 0 and leaves such a point free along the axis (a Hole Wizard position at z = 0 stayed under defined, #16).
+    /// Only for sketches that hold nothing but points, where these relations cannot conflict with others.
+    /// </summary>
+    public static int TiePointsToOriginAxes(dynamic doc, dynamic sketch)
+    {
+        int tied = 0;
+        if (sketch.GetSketchPoints2() is not object[] points) return 0;
+        foreach (dynamic p in points)
+        {
+            bool onX = Math.Abs((double)p.X) < Eps, onY = Math.Abs((double)p.Y) < Eps;
+            if (!onX && !onY) continue;
+            string relation = onX && onY ? "sgCOINCIDENT" : onX ? "sgVERTICALPOINTS2D" : "sgHORIZONTALPOINTS2D";
+            doc.ClearSelection2(true);
+            if (!(bool)p.Select4(false, NoData)) continue;
+            if (!SketchTools.Select(doc, "Point1@Origin", "EXTSKETCHPOINT", append: true)) continue;
+            doc.SketchAddConstraints(relation);
+            tied++;
+        }
+        doc.ClearSelection2(true);
+        return tied;
     }
 
     /// <summary>The open sketch's feature (which edit_sketch may have opened anywhere in the tree), else the newest sketch feature.</summary>
@@ -185,7 +235,33 @@ internal static class SketchConstraints
             result = Convert.ToInt32(sm.FullyDefineSketch(true, true, RelationMask, dimensions, 1, origin, 1, origin, 1, 1));
         }
         finally { if (prompt) app.SetUserPreferenceToggle(10, true); }
+        RefreshDisplay(doc, sm);
         return new FullyDefineResult(before, Status(sm.ActiveSketch), result);
+    }
+
+    /// <summary>
+    /// Makes SolidWorks redraw the open sketch in its real colours. Found by testing on 2026: after FullyDefineSketch the
+    /// open sketch stays blue (under defined) on screen, in the status bar and in the tree, although GetConstrainedStatus
+    /// and the closed sketch say fully defined; GraphicsRedraw2 and WindowRedraw do not change that. Adding a sketch point
+    /// (with AddToDB off, so the sketch is solved) and deleting it again does, and leaves the sketch as it was.
+    /// </summary>
+    public static void RefreshDisplay(dynamic doc, dynamic sm)
+    {
+        bool db = false;
+        try { db = (bool)sm.AddToDB; } catch { /* treated as off */ }
+        try
+        {
+            sm.AddToDB = false;
+            // far outside any real sketch, so inference has nothing to snap it to
+            dynamic? p = sm.CreatePoint(9.871, 9.871, 0.0);
+            if (p is not null)
+            {
+                doc.ClearSelection2(true);
+                if ((bool)p.Select4(false, NoData)) doc.EditDelete();
+            }
+        }
+        catch { /* only the display is affected */ }
+        finally { sm.AddToDB = db; doc.ClearSelection2(true); }
     }
 }
 

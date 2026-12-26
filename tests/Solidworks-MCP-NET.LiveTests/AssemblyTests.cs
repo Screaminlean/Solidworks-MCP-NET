@@ -226,4 +226,44 @@ public class AssemblyTests(LiveServer sw) : IAsyncLifetime
         Assert.Contains("was not added", await sw.Fails("add_mate", new { type = "concentric", first = FaceRef("plate-1", await PlaneFacing("plate-1", 1)), second = FaceRef("pin-1", await PlaneFacing("pin-1", -1)) }));
         Assert.Empty((await sw.Ok("check_assembly")).GetProperty("mates").EnumerateArray());
     }
+
+    // GitHub issue #17
+    [LiveFact]
+    public async Task Open_document_activates_a_part_that_is_already_open()
+    {
+        string asmPath = Path.Combine(_dir, $"open-{Guid.NewGuid():N}.sldasm");
+        var first = await sw.Ok("open_document", new { filepath = Pin });
+        Assert.False(first.GetProperty("already_open").GetBoolean());
+        try
+        {
+            await sw.Ok("create_new_assembly");
+            await Insert(Pin);
+            await sw.Ok("save_document", new { filepath = asmPath });
+            string asmTitle = (await sw.Ok("get_document_info")).GetProperty("title").GetString()!;
+
+            // the pin is open in its own window and in the assembly, which is active: opening it again must bring it to the front
+            var r = await sw.Ok("open_document", new { filepath = Pin });
+            Assert.True(r.GetProperty("already_open").GetBoolean());
+            var info = await sw.Ok("get_document_info");
+            Assert.Equal("Part", info.GetProperty("type").GetString());
+            Assert.Equal(r.GetProperty("active_document").GetString(), info.GetProperty("title").GetString());
+
+            // and back to the assembly
+            var back = await sw.Ok("open_document", new { filepath = asmPath });
+            Assert.True(back.GetProperty("already_open").GetBoolean());
+            Assert.Equal(asmTitle, (await sw.Ok("get_document_info")).GetProperty("title").GetString());
+        }
+        finally
+        {
+            // close the assembly, then the pin's own window, whatever the test got to (open_document now activates each)
+            foreach (string path in new[] { asmPath, Pin })
+                if (File.Exists(path))
+                    try
+                    {
+                        await sw.Ok("open_document", new { filepath = path });
+                        await sw.Ok("close_document", new { save = false });
+                    }
+                    catch (Exception) { /* cleanup only */ }
+        }
+    }
 }

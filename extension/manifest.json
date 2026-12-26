@@ -25,7 +25,7 @@
     { "name": "get_solidworks_info", "description": "Get SolidWorks installation information and how much memory, threads and handles it uses." },
     { "name": "create_new_part", "description": "Create a new part document." },
     { "name": "create_new_assembly", "description": "Create a new assembly document." },
-    { "name": "open_document", "description": "Open an existing SolidWorks document." },
+    { "name": "open_document", "description": "Open an existing SolidWorks document and make it the active one (an already open document is brought to the front)." },
     { "name": "save_document", "description": "Save the active document, optionally to a new path." },
     { "name": "close_document", "description": "Close the active document." },
     { "name": "get_document_info", "description": "Get information about the active document." },

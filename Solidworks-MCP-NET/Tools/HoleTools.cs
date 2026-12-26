@@ -193,6 +193,8 @@ public sealed class HoleTools(SolidWorksSession sw)
                 }
             }
             finally { sm.AddToDB = false; }
+            // a position on a sketch axis (a coordinate of 0) cannot be dimensioned: tie it to the origin's axis first
+            SketchConstraints.TiePointsToOriginAxes(doc, sm.ActiveSketch);
             SketchConstraints.FullyDefine(app, doc, sm, true);
             return SketchConstraints.StatusName(SketchConstraints.Status(sm.ActiveSketch));
         }

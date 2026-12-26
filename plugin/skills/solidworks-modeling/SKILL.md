@@ -130,7 +130,7 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 6. A mate that fails or would over define the assembly is removed again and the call says why: pick other faces or remove the mate it conflicts with. Change a distance or angle with `edit_mate`; to change faces, type or side, `remove_from_assembly` the mate and add it again. Removing a component removes its mates.
 7. `move_component` moves, turns, fixes or frees a component; a mated component goes back where its mates hold it.
 8. Finish with `check_assembly`: no mates in error, no over-defined components, every part fully defined (or meant to move), and `interference_count` 0 unless parts are meant to overlap (a press fit). Report the interferences and their volumes otherwise. Then `save_document` with a `.sldasm` path.
-- Parts tools (sketches, features, `get_model_summary`, checkpoints) work on parts only: open the part with `open_document` to change it, save it, then return to the assembly. `export_model` exports an assembly to STEP or STL.
+- Parts tools (sketches, features, `get_model_summary`, checkpoints) work on parts only: open the part with `open_document` to change it (it becomes the active document even when it is already open; the reply names `active_document`), save it, then return to the assembly with `open_document` on the .sldasm. `export_model` exports an assembly to STEP or STL.
 - A subassembly (a saved .sldasm) is inserted like a part, but is mated by its planes, not its faces.
 
 ## Rebuilding a part from a PDF drawing

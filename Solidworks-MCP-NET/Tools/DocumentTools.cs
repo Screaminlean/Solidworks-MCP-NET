@@ -79,16 +79,45 @@ public sealed class DocumentTools(SolidWorksSession sw)
         return ""; // let SolidWorks use its default
     }
 
-    [McpServerTool(Name = "open_document"), Description("Open an existing SolidWorks document.")]
+    private const int AlreadyOpen = 128;   // swFileLoadWarning_AlreadyOpen
+
+    [McpServerTool(Name = "open_document"), Description(
+        "Open an existing SolidWorks document and make it the active one. A document that is already open " +
+        "(for example a part placed in an open assembly) is brought to the front instead. The reply names the active document.")]
     public string Open([Description("Full path to a .sldprt, .sldasm or .slddrw file")] string filepath) => Reply.Do(() => sw.Run(app =>
     {
         if (!File.Exists(filepath)) throw new SwException($"File not found: {filepath}");
+        filepath = Path.GetFullPath(filepath);
         int type = Path.GetExtension(filepath).ToLowerInvariant() switch { ".sldasm" => 2, ".slddrw" => 3, _ => 1 };
         int errors = 0, warnings = 0;
         dynamic? doc = app.OpenDoc6(filepath, type, 0, "", ref errors, ref warnings);
         if (doc is null || errors != 0) throw new SwException($"Failed to open '{filepath}' (errors={errors}, warnings={warnings}).");
-        return ($"Opened {(string)doc.GetTitle()}", (object?)new { type = TypeNames[type], warnings });
+        string title = doc.GetTitle();
+        bool alreadyOpen = (warnings & AlreadyOpen) != 0;
+
+        // OpenDoc6 on a document that is already loaded returns it but leaves the current document active (issue #17)
+        if (!IsActive(app, filepath))
+        {
+            int err = 0;
+            app.ActivateDoc3(title, false, 2, ref err);   // 2 = swDontRebuildActiveDoc
+            if (!IsActive(app, filepath))
+            {
+                dynamic? active = app.ActiveDoc;
+                throw new SwException($"'{title}' is open but SolidWorks did not make it the active document (error {err}); " +
+                    $"the active document is still {(active is null ? "none" : (string)active.GetTitle())}.");
+            }
+        }
+        return ($"{(alreadyOpen ? "Activated" : "Opened")} {title}; it is the active document.",
+            (object?)new { type = TypeNames[type], active_document = title, already_open = alreadyOpen, warnings });
     }));
+
+    private static bool IsActive(dynamic app, string path)
+    {
+        dynamic? active = app.ActiveDoc;
+        if (active is null) return false;
+        string p = active.GetPathName();   // empty for a document never saved
+        return p.Length > 0 && string.Equals(Path.GetFullPath(p), path, StringComparison.OrdinalIgnoreCase);
+    }
 
     [McpServerTool(Name = "save_document"), Description("Save the active document.")]
     public string Save([Description("Optional path to save as; omit to save in place")] string? filepath = null) => Reply.Do(() => sw.Run(app =>
