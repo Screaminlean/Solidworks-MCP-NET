@@ -13,7 +13,9 @@ public sealed class GeometryTools(SolidWorksSession sw)
 
     [McpServerTool(Name = "get_geometry"), Description(
         "Report the active part's solid bodies: bounding box, faces and edges, in model-space coordinates. " +
-        "Every face/edge has a 'point' that lies ON it: pass it to create_sketch_on_face (faces) or select_edge (edges). " +
+        "Every face/edge has a 'point' that lies ON it (for an edge, halfway along it, so it names that edge alone): pass it to " +
+        "create_sketch_on_face (faces) or select_edge (edges). Edge type is line, arc, circle (a full rim, e.g. of a hole) or curve; " +
+        "arcs and circles also give center, axis and radius. " +
         "Use this instead of guessing coordinates, because axis orientation depends on the template (Y-up vs Z-up).")]
     public string Geometry(
         [Description("Include edges (default true)")] bool include_edges = true,
@@ -72,13 +74,19 @@ public sealed class GeometryTools(SolidWorksSession sw)
                     bool circle = curve is not null && (bool)curve.IsCircle();
                     double[]? on = line && s is not null && en is not null
                         ? [(s[0] + en[0]) / 2, (s[1] + en[1]) / 2, (s[2] + en[2]) / 2]
-                        : s ?? en; // a vertex always lies on the edge
+                        : MidPoint((object)e) ?? s ?? en;
+                    double[]? cp = null;
+                    if (circle) { try { cp = D(curve!.CircleParams); } catch { /* reported without centre */ } }
+                    bool full = circle && sv is null && ev is null;   // a full circle (a hole's rim) has no vertices
                     edges.Add(new
                     {
-                        type = line ? "line" : circle ? "circle/arc" : "curve",
+                        type = line ? "line" : circle ? (full ? "circle" : "arc") : "curve",
                         point = on is null ? null : P(on),
                         start = s is null ? null : P(s),
                         end = en is null ? null : P(en),
+                        center = cp is null ? null : P(cp[..3]),
+                        axis = cp is null ? null : new[] { Math.Round(cp[3], 4) + 0.0, Math.Round(cp[4], 4) + 0.0, Math.Round(cp[5], 4) + 0.0 },
+                        radius = cp is null ? (double?)null : R(cp[6]),
                     });
                 }
             }
@@ -94,4 +102,20 @@ public sealed class GeometryTools(SolidWorksSession sw)
         }
         return ($"{result.Count} body(ies). Coordinates in {Units.Label(unit)}.", (object?)new { body_count = result.Count, bodies = result });
     }));
+
+    /// <summary>
+    /// A point halfway along the edge, from its own parameter range. Unlike a vertex, which the neighbouring edges share,
+    /// it picks out this edge alone; and a full circle has no vertex at all. Edge.Evaluate2 follows the edge's direction:
+    /// the curve's own Evaluate2 at the same parameter is the wrong point when the edge runs against its curve.
+    /// </summary>
+    private static double[]? MidPoint(dynamic edge)
+    {
+        try
+        {
+            double[] p = D(edge.GetCurveParams2());   // start xyz, end xyz, start parameter, end parameter, ...
+            double[] at = D((object)edge.Evaluate2((p[6] + p[7]) / 2, 0));   // typed first: a range on a dynamic result fails at run time
+            return at[..3];
+        }
+        catch { return null; }
+    }
 }

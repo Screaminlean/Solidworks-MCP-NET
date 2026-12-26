@@ -127,11 +127,25 @@ public sealed class SketchTools(SolidWorksSession sw)
         return ((SketchRollback.Outcome)undo.Undo((object)doc, (object)sketch)).Describe();
     }
 
-    [McpServerTool(Name = "create_sketch"), Description("Create a new sketch on a plane. Falls back to the template's first three reference planes (Front, Top, Right order) if the plane names were renamed or localized.")]
-    public string CreateSketch([Description("Front | Top | Right")] string plane = "Front") => Reply.Do(() => sw.Run(app =>
+    [McpServerTool(Name = "create_sketch"), Description("Create a new sketch on a plane: Front, Top, Right, or a plane made with create_plane, by its name. Falls back to the template's first three reference planes (Front, Top, Right order) if the plane names were renamed or localized.")]
+    public string CreateSketch([Description("Front | Top | Right, or the name of another plane (e.g. 'Plane1')")] string plane = "Front") => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
         string key = plane.Trim().ToLowerInvariant();
+        if (key is "front plane" or "top plane" or "right plane") key = key[..^6];
+        if (SketchTools.StandardPlane(doc, key) is null && key is not ("front" or "top" or "right" or ""))
+        {
+            // Any other reference plane, by its feature name.
+            var feats = ModelState.Features((object)doc);
+            var f = ModelState.Find(feats, plane);
+            if (f is null || f.Type != "RefPlane")
+                throw new SwException($"No plane named '{plane.Trim()}'. Planes: {string.Join(", ", feats.Where(x => x.Type == "RefPlane").Select(x => x.Name))}. Make one with create_plane.");
+            doc.ClearSelection2(true);
+            if (!(bool)f.Feature.Select2(false, 0)) throw new SwException($"Could not select '{f.Name}'.");
+            doc.SketchManager.InsertSketch(true);
+            if (doc.SketchManager.ActiveSketch is null) throw new SwException($"SolidWorks opened no sketch on '{f.Name}'.");
+            return ($"Sketch opened on {f.Name}.", (object?)null);
+        }
         string name = key switch { "top" => "Top Plane", "right" => "Right Plane", _ => "Front Plane" };
         doc.ClearSelection2(true);
         if (!Select(doc, name, "PLANE"))
