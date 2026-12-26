@@ -1,6 +1,6 @@
 ---
 name: solidworks-modeling
-description: Model parts in a running SolidWorks through the solidworks MCP tools. Use when the user asks to create, sketch, extrude, cut, revolve, sweep, loft, fillet or chamfer a part (a pipe, bent tube, handle, spring, coil, nozzle or transition between shapes), to make a sheet metal part (a bent or folded bracket, enclosure, cover or channel, a flat pattern or blank to laser cut), to rebuild a part from a PDF drawing, or to inspect an open SolidWorks model.
+description: Model parts in a running SolidWorks through the solidworks MCP tools. Use when the user asks to create, sketch, extrude, cut, revolve, sweep, loft, fillet or chamfer a part (a pipe, bent tube, handle, spring, coil, nozzle or transition between shapes), to make a sheet metal part (a bent or folded bracket, enclosure, cover or channel, a flat pattern or blank to laser cut), to put parts together in an assembly (insert components, mate them, check for interference), to rebuild a part from a PDF drawing, or to inspect an open SolidWorks model.
 ---
 
 # SolidWorks modeling
@@ -9,7 +9,7 @@ Drives SolidWorks 2021 SP4 or newer on the same Windows machine through the `sol
 
 ## Workflow
 
-1. `connect_solidworks`, then `create_new_part` (or `open_document`). Before editing an existing model, `list_open_documents` and `get_model_summary` to see what is there.
+1. `connect_solidworks`, then `create_new_part` (or `open_document`). If the connect reply has a `warning` (SolidWorks keeps resources from every document window it has shown, and after a long session it slows down and can crash), tell the user to save their work and restart SolidWorks before continuing. Close documents you no longer need, and do not create throwaway documents. Before editing an existing model, `list_open_documents` and `get_model_summary` to see what is there.
 2. Decide how the part is made before the first sketch. If it is bent or folded from sheet or plate (see "Sheet metal" below for the signs), follow the sheet metal workflow instead of this one. Otherwise build feature by feature, the way a SolidWorks user would: a simple base profile (usually `draw_rectangle` or `draw_circle`) on a reference plane, `extrude_sketch`, then fillets and chamfers on the edges, then a sketch on a face for holes and slots and `cut_extrude`. Each feature stays small, editable and named in the tree. Extrude closes the sketch itself.
 3. For cuts on a face: `get_geometry`, then `create_sketch_on_face` with a face `point`, draw, `cut_extrude`.
 4. For fillets and chamfers: `get_geometry`, `select_edge` with an edge `point` (use `append=true` for more edges), then `fillet_edges` or `chamfer_edges`. An edge's `point` lies halfway along it; take a hole's rim from the edges of type `circle`, whose `center` and `radius` say which hole it is.
@@ -119,6 +119,19 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - `export_model` with an absolute path: `.step`/`.stp` for CAD exchange (`step_schema` AP214 by default, or AP203; SolidWorks 2026 writes AP203 when AP242 is asked for, so the tool rejects AP242 exports), `.stl` for 3D printing (binary, `stl_quality` fine or coarse, or `stl_deviation` for a custom mesh; `unit` sets the STL file unit).
 - Check the reply: STEP reports `file_schema`, `length_unit` and `solids`; STL reports `triangles` and `bbox_matches_model`. An export whose file fails these checks (wrong schema, no solid, a mesh that does not cover the model) is deleted and returned as an error.
 - It never overwrites a file unless `overwrite=true`; do not write to a shared drive without the user asking. The user's SolidWorks export settings are restored afterwards.
+
+## Assemblies
+
+1. Build and `save_document` each part first, with a full path: only saved files can be inserted. Then `create_new_assembly`.
+2. `insert_component` with the file path. Insert the base part first: it is fixed, with its origin at the assembly origin (x, y, z = 0). Give later parts a position near where they belong, away from the others, and a rotation (degrees about the assembly X, then Y, then Z) if they go in turned. The same file inserted again becomes pin-2, pin-3.
+3. Place parts with mates, not by moving them: `get_component_faces` lists a component's faces, numbered, with a point, the outward `normal` of a flat face and the `axis` and `radius` of a cylinder, in assembly coordinates, plus its planes. Pick the faces by those values (the plate's top is the plane face with normal [0, 1, 0] at the top; its hole is the cylinder with the hole's radius). Never guess face numbers, and read them again after a part changes.
+4. `add_mate` with `first` and `second` as `{component, face}` or `{component, plane}` (or `{plane}` for the assembly's own Front, Top or Right Plane): `concentric` for a shaft or pin in a hole, `coincident` for faces flush (`alignment: anti_aligned` for two parts face to face), `distance` with a gap, `angle`, `parallel`, `perpendicular`, `tangent`. The reply gives each component's `definition` and position: check the part moved where it should.
+5. A part is placed once it is `fully_defined`. A pin in a hole needs three mates: concentric, coincident on the shoulder, and one more to stop it turning (`parallel` between its Front Plane and the assembly's, or `lock_rotation` on the concentric mate). Leave a part under defined only if it is meant to move (a hinge, a wheel), and say so.
+6. A mate that fails or would over define the assembly is removed again and the call says why: pick other faces or remove the mate it conflicts with. Change a distance or angle with `edit_mate`; to change faces, type or side, `remove_from_assembly` the mate and add it again. Removing a component removes its mates.
+7. `move_component` moves, turns, fixes or frees a component; a mated component goes back where its mates hold it.
+8. Finish with `check_assembly`: no mates in error, no over-defined components, every part fully defined (or meant to move), and `interference_count` 0 unless parts are meant to overlap (a press fit). Report the interferences and their volumes otherwise. Then `save_document` with a `.sldasm` path.
+- Parts tools (sketches, features, `get_model_summary`, checkpoints) work on parts only: open the part with `open_document` to change it, save it, then return to the assembly. `export_model` exports an assembly to STEP or STL.
+- A subassembly (a saved .sldasm) is inserted like a part, but is mated by its planes, not its faces.
 
 ## Rebuilding a part from a PDF drawing
 

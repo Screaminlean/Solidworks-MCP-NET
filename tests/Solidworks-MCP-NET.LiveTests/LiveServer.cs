@@ -101,6 +101,13 @@ public sealed class LiveServer : IAsyncLifetime
         return new TestPart(this, msg[(msg.LastIndexOf(':') + 1)..].Trim());
     }
 
+    /// <summary>A new assembly, closed without saving when the test ends.</summary>
+    public async Task<TestPart> NewAssembly()
+    {
+        string msg = await Message("create_new_assembly");
+        return new TestPart(this, msg[(msg.LastIndexOf(':') + 1)..].Trim());
+    }
+
     public async Task<double> Volume() => (await Ok("get_model_summary")).GetProperty("total_volume").GetDouble();
 }
 
