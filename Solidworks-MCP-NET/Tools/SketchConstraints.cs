@@ -33,6 +33,53 @@ internal static class SketchConstraints
         catch { return 1; }
     }
 
+    /// <summary>
+    /// Every sketch feature of the part: the ones in the feature list, plus sketches held only as sub-features (a Hole
+    /// Wizard's placement and profile sketches are not in the FirstFeature/GetNextFeature list), each once, in tree order.
+    /// </summary>
+    public static List<dynamic> AllSketchFeatures(dynamic doc)
+    {
+        var list = new List<dynamic>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(dynamic f)
+        {
+            if ((string)f.GetTypeName2() is not ("ProfileFeature" or "3DProfileFeature")) return;
+            if (seen.Add((string)f.Name)) list.Add(f);
+        }
+        for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
+        {
+            Add(f);
+            try { for (dynamic? sf = f.GetFirstSubFeature(); sf is not null; sf = sf.GetNextSubFeature()) Add(sf); }
+            catch { /* a feature type without sub-features */ }
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Ties each point of a points-only sketch that lies on a sketch axis to the origin: coincident at the origin, a
+    /// vertical-points relation when x is 0, a horizontal-points relation when y is 0. FullyDefineSketch cannot dimension a
+    /// distance of 0 and leaves such a point free along the axis (a Hole Wizard position at z = 0 stayed under defined, #16).
+    /// Only for sketches that hold nothing but points, where these relations cannot conflict with others.
+    /// </summary>
+    public static int TiePointsToOriginAxes(dynamic doc, dynamic sketch)
+    {
+        int tied = 0;
+        if (sketch.GetSketchPoints2() is not object[] points) return 0;
+        foreach (dynamic p in points)
+        {
+            bool onX = Math.Abs((double)p.X) < Eps, onY = Math.Abs((double)p.Y) < Eps;
+            if (!onX && !onY) continue;
+            string relation = onX && onY ? "sgCOINCIDENT" : onX ? "sgVERTICALPOINTS2D" : "sgHORIZONTALPOINTS2D";
+            doc.ClearSelection2(true);
+            if (!(bool)p.Select4(false, NoData)) continue;
+            if (!SketchTools.Select(doc, "Point1@Origin", "EXTSKETCHPOINT", append: true)) continue;
+            doc.SketchAddConstraints(relation);
+            tied++;
+        }
+        doc.ClearSelection2(true);
+        return tied;
+    }
+
     /// <summary>The open sketch's feature (which edit_sketch may have opened anywhere in the tree), else the newest sketch feature.</summary>
     public static object? LastSketchFeature(dynamic doc)
     {

@@ -43,16 +43,17 @@ public sealed class ModelTools(SolidWorksSession sw)
         int features = 0;
         var inError = new List<object>();
         var notDefined = new List<object>();
+        // every sketch, including those held as sub-features (a Hole Wizard's placement sketch)
+        foreach (dynamic s in SketchConstraints.AllSketchFeatures(doc))
+            try
+            {
+                string def = SketchConstraints.StatusName(SketchConstraints.Status(s.GetSpecificFeature2()));
+                if (def != "fully_defined") notDefined.Add(new { name = (string)s.Name, definition = def });
+            }
+            catch { /* sketch status unavailable */ }
         for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
         {
             features++;
-            if ((string)f.GetTypeName2() is "ProfileFeature" or "3DProfileFeature")
-                try
-                {
-                    string def = SketchConstraints.StatusName(SketchConstraints.Status(f.GetSpecificFeature2()));
-                    if (def != "fully_defined") notDefined.Add(new { name = (string)f.Name, definition = def });
-                }
-                catch { /* sketch status unavailable */ }
             try
             {
                 int code = (int)f.GetErrorCode();

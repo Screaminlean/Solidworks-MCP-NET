@@ -209,10 +209,9 @@ public sealed class SketchTools(SolidWorksSession sw)
         for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
         {
             total++;
-            string t = f.GetTypeName2();
-            if (t is "ProfileFeature" or "3DProfileFeature") sketches.Add((string)f.Name);
-            else if (t == "Extrusion") extrusions++;
+            if ((string)f.GetTypeName2() == "Extrusion") extrusions++;
         }
+        foreach (dynamic f in SketchConstraints.AllSketchFeatures(doc)) sketches.Add((string)f.Name);
         string? constrained = null;
         int dims = 0;
         if (active is not null)
@@ -270,9 +269,9 @@ public sealed class SketchTools(SolidWorksSession sw)
         dynamic doc = sw.ActiveDoc(app);
         var sketches = new List<object>();
         int notDefined = 0;
-        for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
+        // includes sketches held as sub-features, such as a Hole Wizard's placement sketch
+        foreach (dynamic f in SketchConstraints.AllSketchFeatures(doc))
         {
-            if ((string)f.GetTypeName2() is not ("ProfileFeature" or "3DProfileFeature")) continue;
             string def = "unknown";
             try { def = SketchConstraints.StatusName(SketchConstraints.Status(f.GetSpecificFeature2())); } catch { /* unavailable */ }
             if (def != "fully_defined") notDefined++;

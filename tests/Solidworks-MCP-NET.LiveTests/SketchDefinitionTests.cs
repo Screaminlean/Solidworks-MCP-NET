@@ -44,6 +44,30 @@ public class SketchDefinitionTests(LiveServer sw)
         await sw.Ok("close_sketch");
     }
 
+    // GitHub issue #16: a Hole Wizard hole whose position lies on the sketch's x axis (model z = 0 on the Front face)
+    [LiveFact]
+    public async Task Hole_wizard_sketches_are_fully_defined_and_checked()
+    {
+        await using var part = await sw.NewPart();
+        await sw.Ok("create_sketch", new { plane = "Front" });
+        await sw.Ok("draw_shapes", new { shapes = SteppedProfile });
+        await sw.Ok("revolve_sketch");
+
+        // the top of the disc (y = 12) at x = 33, on the sketch plane
+        var h = await sw.Ok("hole_wizard", new { positions = new[] { "33,12,0" }, type = "counterbore", size = "M6", through_all = true });
+        Assert.Equal("fully_defined", h.GetProperty("placement_definition").GetString());
+        string placement = h.GetProperty("placement_sketch").GetString()!;
+
+        // the hole's placement and profile sketches are sub-features: the checks must list them too
+        var check = await sw.Ok("check_sketches");
+        var names = check.GetProperty("sketches").EnumerateArray().Select(s => s.GetProperty("name").GetString()).ToList();
+        Assert.Contains(placement, names);
+        Assert.True(names.Count >= 3, $"sketches: {string.Join(", ", names)}");
+        Assert.Equal(0, check.GetProperty("not_fully_defined").GetInt32());
+        var summary = await sw.Ok("get_model_summary");
+        Assert.Equal(0, summary.GetProperty("sketches_not_fully_defined").GetArrayLength());
+    }
+
     /// <summary>Saves a Front view next to the tests, for a look at the sketch colours (blue: under defined).</summary>
     private async Task SaveView(string name)
     {
