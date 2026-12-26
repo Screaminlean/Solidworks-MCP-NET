@@ -20,7 +20,7 @@ namespace Solidworks_MCP_NET.Tools;
 ///   ExportToDWG2 with action 1 writes the flat pattern even while the part is folded; option 1 is the outline, 4 adds bend lines.
 /// </summary>
 [McpServerToolType]
-public sealed class SheetMetalTools(SolidWorksSession sw)
+public sealed partial class SheetMetalTools(SolidWorksSession sw)
 {
     private const string UnitDoc = "Length unit (mm, cm, m, inch, ft). Defaults to the current default unit.";
     private const string KDoc = "K-factor of the bends, 0-1: where the neutral axis lies in the thickness. Ask the user (it depends on the material, thickness, " +
