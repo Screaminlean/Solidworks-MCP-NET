@@ -38,7 +38,7 @@ public sealed class ComDispatch(object target) : DynamicObject
         int byRefTail = binder.Name switch
         {
             "OpenDoc6" or "SaveAs" or "Save3" or "GetMaterialPropertyName2" => 2,
-            "AddMate5" => 1,
+            "AddMate5" or "ActivateDoc3" => 1,
             _ => 0,
         };
         result = Invoke(binder.Name, BindingFlags.InvokeMethod | BindingFlags.GetProperty, args, byRefTail);
