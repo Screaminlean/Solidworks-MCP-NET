@@ -4,7 +4,7 @@
   "display_name": "SolidWorks (.NET)",
   "version": "__VERSION__",
   "description": "__DESCRIPTION__",
-  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, create reference planes (offset, angled, mid, through points, normal to an edge), draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, sweep profiles along paths and loft between sections, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges, hems, tabs and sketched bends, change their thickness, radius and K-factor, and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
+  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, create reference planes (offset, angled, mid, through points, normal to an edge), draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, sweep profiles along 2D and 3D paths and helixes (springs, bent tube) and loft between sections, draw splines, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges, hems, tabs and sketched bends, change their thickness, radius and K-factor, and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
   "author": {
     "name": "__AUTHOR__"
   },
@@ -48,8 +48,11 @@
     { "name": "draw_polygon", "description": "Draw a regular polygon (3-100 sides)." },
     { "name": "extrude_sketch", "description": "Boss-extrude the active sketch." },
     { "name": "cut_extrude", "description": "Cut-extrude to remove material (blind or through all, one way or both)." },
-    { "name": "sweep", "description": "Sweep a profile sketch, or a round profile of a given diameter, along a path sketch, as a boss or a cut, with an optional twist or guide curves." },
+    { "name": "sweep", "description": "Sweep a profile sketch, or a round profile of a given diameter, along a path sketch, 3D sketch or helix, as a boss or a cut, with an optional twist or guide curves." },
     { "name": "loft", "description": "Loft between two or more profile sketches on their own planes, as a boss or a cut, with optional guide curves." },
+    { "name": "create_3d_sketch", "description": "Open a 3D sketch for a path or guide curve that does not lie in one plane, in model coordinates." },
+    { "name": "draw_3d_shapes", "description": "Draw polylines (with rounded corners) and splines through x, y, z points in the open 3D sketch, fully defined." },
+    { "name": "helix", "description": "Make a helix from a sketched circle by two of pitch, revolutions and height, as the path of a spring or thread sweep." },
     { "name": "revolve_sketch", "description": "Revolve the active sketch around its centerline or a reference axis, as a boss or a cut, by any angle up to 360 degrees." },
     { "name": "linear_pattern", "description": "Copy features in a row or a grid along planes, axes or straight edges, and report the change in volume." },
     { "name": "circular_pattern", "description": "Copy features around an axis, a bore, a circular edge or the axis normal to a standard plane." },

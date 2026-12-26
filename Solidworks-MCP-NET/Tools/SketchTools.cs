@@ -98,6 +98,7 @@ public sealed class SketchTools(SolidWorksSession sw)
         dynamic doc = sw.ActiveDoc(app);
         dynamic sm = doc.SketchManager;
         if (sm.ActiveSketch is null) throw new SwException("No active sketch. Call create_sketch first.");
+        No3D(sm.ActiveSketch);
         var ctx = new DrawCtx(app, doc, sm, constrain);
         // AddToDB bypasses sketch inference/snapping. Without it SolidWorks moves new points onto existing geometry
         // (e.g. an arc centre snaps to a hole's x position), which distorts radii and leaves profiles open.
@@ -116,6 +117,14 @@ public sealed class SketchTools(SolidWorksSession sw)
         }
         finally { sm.AddToDB = false; }
     });
+
+    /// <summary>The 2D draw tools take sketch x/y and would put everything at z = 0 in a 3D sketch.</summary>
+    private static void No3D(dynamic sketch)
+    {
+        bool is3D = false;
+        try { is3D = (bool)sketch.Is3D(); } catch { /* treated as 2D */ }
+        if (is3D) throw new SwException($"{(string)sketch.Name} is a 3D sketch: draw in it with draw_3d_shapes (model x, y, z).");
+    }
 
     private static string FailureText(Exception e) => e is SwException or ShapeFailure ? e.Message : $"{e.GetType().Name}: {e.Message}";
 
@@ -201,7 +210,7 @@ public sealed class SketchTools(SolidWorksSession sw)
         {
             total++;
             string t = f.GetTypeName2();
-            if (t == "ProfileFeature") sketches.Add((string)f.Name);
+            if (t is "ProfileFeature" or "3DProfileFeature") sketches.Add((string)f.Name);
             else if (t == "Extrusion") extrusions++;
         }
         string? constrained = null;
@@ -223,6 +232,10 @@ public sealed class SketchTools(SolidWorksSession sw)
     public string FullyDefine([Description("Add driving dimensions (default true). False adds relations only.")] bool dimensions = true) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
+        bool is3D = false;
+        try { is3D = doc.SketchManager.ActiveSketch is { } open && (bool)open.Is3D(); } catch { /* treated as 2D */ }
+        // Found by testing: FullyDefineSketch returns an error in a 3D sketch and adds nothing.
+        if (is3D) throw new SwException("SolidWorks cannot fully define a 3D sketch. draw_3d_shapes (constrain=true) adds the relations and dimensions itself.");
         FullyDefineResult r = SketchConstraints.FullyDefine(app, doc, doc.SketchManager, dimensions);
         return ($"Sketch is {SketchConstraints.StatusName(r.After).Replace('_', ' ')}.",
             (object?)new { before = SketchConstraints.StatusName(r.Before), after = SketchConstraints.StatusName(r.After), dimensions = SketchConstraints.DimensionCount((dynamic?)SketchConstraints.LastSketchFeature(doc)) });
@@ -259,7 +272,7 @@ public sealed class SketchTools(SolidWorksSession sw)
         int notDefined = 0;
         for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
         {
-            if ((string)f.GetTypeName2() != "ProfileFeature") continue;
+            if ((string)f.GetTypeName2() is not ("ProfileFeature" or "3DProfileFeature")) continue;
             string def = "unknown";
             try { def = SketchConstraints.StatusName(SketchConstraints.Status(f.GetSpecificFeature2())); } catch { /* unavailable */ }
             if (def != "fully_defined") notDefined++;
@@ -305,7 +318,7 @@ public sealed class SketchTools(SolidWorksSession sw)
             Units.Meters(x1, unit), Units.Meters(y1, unit), Units.Meters(x2, unit), Units.Meters(y2, unit),
             Units.Meters(radius_bl ?? radius, unit), Units.Meters(radius_br ?? radius, unit), Units.Meters(radius_tr ?? radius, unit), Units.Meters(radius_tl ?? radius, unit))));
 
-    [McpServerTool(Name = "draw_shapes"), Description("Draw many shapes in the active sketch in ONE call (much faster than repeated draw_* calls). Each shape has a type (line, centerline, circle, rectangle, arc, polygon, slot, rounded_rectangle) and that type's fields, using the same names as the draw_* tools; a centerline (x1, y1, x2, y2) is construction geometry, used as the axis for revolve_sketch. Shapes are drawn in order; if one fails, everything this call drew is removed so the sketch is as it was before (keep_partial=true keeps the shapes before the failing one instead). With constrain (default) the sketch ends up fully defined: relations plus dimensions from the origin.")]
+    [McpServerTool(Name = "draw_shapes"), Description("Draw many shapes in the active sketch in ONE call (much faster than repeated draw_* calls). Each shape has a type (line, centerline, circle, rectangle, arc, polygon, slot, rounded_rectangle, spline) and that type's fields, using the same names as the draw_* tools; a centerline (x1, y1, x2, y2) is construction geometry, used as the axis for revolve_sketch; a spline is a smooth curve through points [[x, y], ...], dimensioned point by point from the origin. For a 3D sketch use draw_3d_shapes. Shapes are drawn in order; if one fails, everything this call drew is removed so the sketch is as it was before (keep_partial=true keeps the shapes before the failing one instead). With constrain (default) the sketch ends up fully defined: relations plus dimensions from the origin.")]
     public string Shapes([Description("The shapes to draw, 1-200")] List<ShapeSpec> shapes, [Description(UnitDoc)] string? unit = null, [Description(ConstrainDoc)] bool constrain = true,
         [Description("On a failure, keep the shapes drawn before the failing one instead of removing everything this call drew (default false)")] bool keep_partial = false)
         => Reply.Do(() => sw.Run(app =>
@@ -313,6 +326,7 @@ public sealed class SketchTools(SolidWorksSession sw)
         dynamic doc = sw.ActiveDoc(app);
         dynamic sm = doc.SketchManager;
         if (sm.ActiveSketch is null) throw new SwException("No active sketch. Call create_sketch first.");
+        No3D(sm.ActiveSketch);
         if (shapes is null || shapes.Count == 0) throw new SwException("shapes is empty.");
         if (shapes.Count > 200) throw new SwException("At most 200 shapes per call.");
         int done = 0;

@@ -121,6 +121,24 @@ internal static class SketchShapes
         return true;
     }
 
+    /// <summary>
+    /// A spline through the points. Constrained, each of its points gets a horizontal and a vertical dimension from the
+    /// origin, which (found by testing) leaves it fully defined and editable point by point.
+    /// </summary>
+    public static bool Spline(DrawCtx c, List<(double X, double Y)> points)
+    {
+        double[] flat = points.SelectMany(p => new[] { p.X, p.Y, 0.0 }).ToArray();
+        dynamic? s = c.Sm.CreateSpline2(flat, true);
+        if (s is null) return false;
+        if (c.Constrain)
+            Try(c, "spline", () =>
+            {
+                if (s.GetPoints2() is not object[] pts) return;
+                foreach (dynamic p in pts) SketchConstraints.Position(c, p, (double)p.X, (double)p.Y);
+            });
+        return true;
+    }
+
     /// <summary>Rectangle with an independent radius on each corner (0 = square corner).</summary>
     public static bool RoundedRectangle(DrawCtx c, double x1, double y1, double x2, double y2, double rbl, double rbr, double rtr, double rtl)
     {
@@ -186,7 +204,7 @@ internal static class SketchShapes
 /// <summary>One shape for draw_shapes. Which fields are required depends on <see cref="Type"/>.</summary>
 public sealed class ShapeSpec
 {
-    [JsonPropertyName("type"), Description("line | centerline | circle | rectangle | arc | polygon | slot | rounded_rectangle")]
+    [JsonPropertyName("type"), Description("line | centerline | circle | rectangle | arc | polygon | slot | rounded_rectangle | spline")]
     public string Type { get; set; } = "";
 
     [JsonPropertyName("x1"), Description("line, centerline, rectangle, rounded_rectangle: first corner/start x")] public double? X1 { get; set; }
@@ -207,6 +225,7 @@ public sealed class ShapeSpec
     [JsonPropertyName("radius_br"), Description("rounded_rectangle: bottom-right radius (overrides radius)")] public double? RadiusBr { get; set; }
     [JsonPropertyName("radius_tr"), Description("rounded_rectangle: top-right radius (overrides radius)")] public double? RadiusTr { get; set; }
     [JsonPropertyName("radius_tl"), Description("rounded_rectangle: top-left radius (overrides radius)")] public double? RadiusTl { get; set; }
+    [JsonPropertyName("points"), Description("spline: the points it passes through, as [x, y], 2-200")] public List<List<double>>? Points { get; set; }
 
     /// <summary>Draws this shape into the active sketch; <paramref name="m"/> converts a length in the caller's unit to metres.</summary>
     internal bool Draw(DrawCtx c, Func<double, double> m)
@@ -235,8 +254,20 @@ public sealed class ShapeSpec
                 double all = Radius ?? 0;
                 return SketchShapes.RoundedRectangle(c, m(Req(X1, "x1")), m(Req(Y1, "y1")), m(Req(X2, "x2")), m(Req(Y2, "y2")),
                     m(RadiusBl ?? all), m(RadiusBr ?? all), m(RadiusTr ?? all), m(RadiusTl ?? all));
+            case "spline":
+                if (Points is null || Points.Count < 2) throw new SwException("'spline' needs 'points': at least 2, as [x, y].");
+                if (Points.Count > 200) throw new SwException("'spline' takes at most 200 points.");
+                var pts = new List<(double X, double Y)>();
+                foreach (var p in Points)
+                {
+                    if (p is null || p.Count != 2 || p.Any(v => !double.IsFinite(v))) throw new SwException($"'spline' point {pts.Count + 1} must be [x, y].");
+                    pts.Add((m(p[0]), m(p[1])));
+                    if (pts.Count > 1 && Math.Abs(pts[^1].X - pts[^2].X) + Math.Abs(pts[^1].Y - pts[^2].Y) < 1e-7)
+                        throw new SwException($"'spline' points {pts.Count - 1} and {pts.Count} are the same.");
+                }
+                return SketchShapes.Spline(c, pts);
             default:
-                throw new SwException($"Unknown shape type '{Type}'. Use line, centerline, circle, rectangle, arc, polygon, slot or rounded_rectangle.");
+                throw new SwException($"Unknown shape type '{Type}'. Use line, centerline, circle, rectangle, arc, polygon, slot, rounded_rectangle or spline.");
         }
     }
 }
