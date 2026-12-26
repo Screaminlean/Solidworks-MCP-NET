@@ -13,7 +13,7 @@
     <!-- Variables -->
     <!--Keep version as 3 parts: major.minor.patch, no build or revision numbers-->
     <!--Update this version whenever the server or plugin changes-->
-    <Var-Version>1.8.0</Var-Version>
+    <Var-Version>1.8.1</Var-Version>
     <Var-Title>Solidworks-MCP-NET</Var-Title>
 
     <!-- Basic Assembly Metadata -->
@@ -59,6 +59,11 @@
   <ItemGroup>
     <!-- The plugin skill doubles as the server's modeling_strategy prompt: one source of truth, embedded in the exe -->
     <EmbeddedResource Include="..\plugin\skills\solidworks-modeling\SKILL.md" LogicalName="modeling-guide.md" Link="Prompts\SKILL.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests check the DXF parser and other internal helpers directly -->
+    <InternalsVisibleTo Include="Solidworks-MCP-NET.Tests" />
   </ItemGroup>
 
   <ItemGroup>

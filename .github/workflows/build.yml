@@ -23,6 +23,10 @@ jobs:
       - name: Build (Debug)
         run: dotnet build Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -c Debug -warnaserror
 
+      # Unit tests and a stdio start of the server; none of them needs SolidWorks
+      - name: Test
+        run: dotnet test tests/Solidworks-MCP-NET.Tests/Solidworks-MCP-NET.Tests.csproj -c Debug -warnaserror --logger "console;verbosity=normal"
+
       # Publish also runs build-packages.ps1, which writes the .mcpb, plugin zip, exe and README.pdf to publish/
       - name: Publish and package (Release)
         run: dotnet publish Solidworks-MCP-NET/Solidworks-MCP-NET.csproj -c Release -warnaserror
