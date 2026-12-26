@@ -4,7 +4,7 @@
   "display_name": "SolidWorks (.NET)",
   "version": "__VERSION__",
   "description": "__DESCRIPTION__",
-  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, create reference planes (offset, angled, mid, through points, normal to an edge), draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, sweep profiles along paths and loft between sections, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
+  "long_description": "A C# / .NET MCP server that controls SolidWorks through COM on the same Windows machine. Create and open parts and assemblies, sketch on planes or faces, create reference planes (offset, angled, mid, through points, normal to an edge), draw lines, circles, rectangles, arcs and polygons, extrude, cut and revolve, sweep profiles along paths and loft between sections, pattern and mirror features, add standard Hole Wizard holes, build sheet metal parts with base and edge flanges, hems, tabs and sketched bends, change their thickness, radius and K-factor, and export their flat patterns, fillet and chamfer edges, change the dimensions, end conditions and fillet edges of existing features, list the feature tree, and read body geometry (bounding box, faces and edges with on-surface points) so coordinates never have to be guessed. SolidWorks must be installed and licensed; it is launched automatically if it is not running. The server is self-contained and needs no separate .NET install.",
   "author": {
     "name": "__AUTHOR__"
   },
@@ -57,6 +57,10 @@
     { "name": "hole_wizard", "description": "Add standard drilled, clearance, counterbored, countersunk or tapped holes (ISO, ANSI Metric, ANSI Inch) at exact positions on a planar face." },
     { "name": "sheet_metal_base_flange", "description": "Start a sheet metal part from a sketch: a flat plate from a closed profile, or a bent flange from an open one, with thickness, bend radius and K-factor." },
     { "name": "sheet_metal_edge_flange", "description": "Bend a flange up from one or more straight edges of a sheet metal part, by length, angle and position." },
+    { "name": "sheet_metal_hem", "description": "Fold edges of a sheet metal part back on themselves: closed, open, teardrop or rolled hems." },
+    { "name": "sheet_metal_tab", "description": "Add a tab to a sheet metal part from a closed sketch on its face, at the part's thickness." },
+    { "name": "sheet_metal_sketched_bend", "description": "Bend a sheet metal part along sketched lines on a flat face, with a chosen fixed side, angle and position." },
+    { "name": "sheet_metal_settings", "description": "Change the thickness, bend radius or K-factor of an existing sheet metal part, with the flat size before and after." },
     { "name": "sheet_metal_flat_pattern", "description": "Flatten or fold a sheet metal part and report its thickness, bend radius, K-factor, bends and flat size." },
     { "name": "export_flat_pattern", "description": "Export the flat pattern of a sheet metal part to DXF or DWG for cutting, with or without bend lines." },
     { "name": "select_edge", "description": "Select an edge by a 3D point on it (before fillet or chamfer)." },

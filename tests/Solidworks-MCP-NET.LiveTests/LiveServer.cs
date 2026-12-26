@@ -17,6 +17,15 @@ public sealed class LiveFactAttribute : FactAttribute
     }
 }
 
+/// <summary>A theory that needs a running SolidWorks, skipped otherwise like <see cref="LiveFactAttribute"/>.</summary>
+public sealed class LiveTheoryAttribute : TheoryAttribute
+{
+    public LiveTheoryAttribute()
+    {
+        if (!LiveServer.SolidWorksRunning) Skip = "SolidWorks is not running. Start it to run the live tests.";
+    }
+}
+
 [CollectionDefinition(Name)]
 public sealed class SolidWorksCollection : ICollectionFixture<LiveServer>
 {
