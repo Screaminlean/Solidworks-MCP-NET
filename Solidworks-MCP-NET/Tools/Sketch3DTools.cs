@@ -33,16 +33,18 @@ public sealed class Sketch3DTools(SolidWorksSession sw)
         "wire, a frame. Points are model coordinates from the part origin (x, y, z), so no plane is picked. Draw in it with " +
         "draw_3d_shapes, then close_sketch, then use it as the path of sweep (circle_diameter for a round section). For a spring or " +
         "thread use helix instead.")]
-    public string Create3DSketch() => Reply.Do(() => sw.Run(app =>
+    public string Create3DSketch([Description("Optional name for the new 3D sketch, e.g. 'Pipe Route' (default: SolidWorks names it 3DSketch1, 3DSketch2...)")] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = PatternTools.Part(sw, app);
         dynamic sm = doc.SketchManager;
         if (sm.ActiveSketch is not null) throw new SwException($"{(string)sm.ActiveSketch.Name} is open. Close it with close_sketch first.");
+        string? wanted = FeatureNames.Check((object)doc, name);
         doc.ClearSelection2(true);
         sm.Insert3DSketch(true);
         dynamic? sketch = sm.ActiveSketch;
         if (!Is3D(sketch)) throw new SwException("SolidWorks opened no 3D sketch.");
-        return ($"3D sketch {(string)sketch!.Name} opened. Draw with draw_3d_shapes (model coordinates), then close_sketch.", (object?)null);
+        string named = SketchTools.NameOpenSketch((object)doc, wanted, out string note);
+        return ($"3D sketch {named} opened.{note} Draw with draw_3d_shapes (model coordinates), then close_sketch.", (object?)new { sketch = named });
     }));
 
     [McpServerTool(Name = "draw_3d_shapes"), Description(
@@ -123,9 +125,11 @@ public sealed class Sketch3DTools(SolidWorksSession sw)
         [Description("Where the helix starts on the circle, degrees (default 0)")] double start_angle = 0,
         [Description("Taper angle in degrees, 0 for a straight helix (default 0)")] double taper_angle = 0,
         [Description("With a taper, widen as it rises instead of narrowing (default false)")] bool taper_outward = false,
-        [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+        [Description(UnitDoc)] string? unit = null,
+        [Description("Optional name for the helix as it shows in the feature tree, e.g. 'Spring Path'; its sketch is then named after it. Default: a name from the values, such as 'Helix 5 Turns 10mm Pitch'")] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = PatternTools.Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
         doc.ClearSelection2(true);
 
@@ -179,12 +183,19 @@ public sealed class Sketch3DTools(SolidWorksSession sw)
         }
 
         double k = Units.Meters(1, unit);
+        var notes = new List<string>();
+        string sketchWas = f.Name;
+        string helixName = FeatureNames.Apply(doc, made.Feature, wanted, $"Helix {FeatureNames.Num(n)} Turns {FeatureNames.Len(p / Units.Meters(1, unit), unit)} Pitch", notes);
+        FeatureNames.NameSketch(doc, (object)f.Feature, wanted, "Sketch", notes);
+        made = made with { Name = helixName };
         double? length = taper_angle == 0 ? n * Math.Sqrt(Math.Pow(2 * Math.PI * r, 2) + p * p) : null;
         string msg = $"Helix {made.Name}: {Math.Round(n, 4)} turn(s), pitch {Math.Round(p / k, 4)}, height {Math.Round(h / k, 4)} {Units.Label(unit)}, radius {Math.Round(r / k, 4)}. Sweep along it with sweep(path = \"{made.Name}\", circle_diameter = ...).";
-        if (def != "fully_defined") msg += $" Note: {f.Name} is {def.Replace('_', ' ')}; use edit_sketch and fully_define_sketch on it so the part stays editable.";
+        string sketchNow = ((dynamic)f.Feature).Name;
+        if (def != "fully_defined") msg += $" Note: {sketchNow} is {def.Replace('_', ' ')}; use edit_sketch and fully_define_sketch on it so the part stays editable.";
+        msg += FeatureNames.Text(notes);
         return (msg, (object?)new
         {
-            feature = made.Name, sketch = f.Name, sketch_definition = def,
+            feature = made.Name, sketch = sketchNow, sketch_definition = def,
             radius = Math.Round(r / k, 6), pitch = Math.Round(p / k, 6), revolutions = Math.Round(n, 6), height = Math.Round(h / k, 6),
             length = length is null ? (double?)null : Math.Round(length.Value / k, 4),
             clockwise, reverse, start_angle, taper_angle, unit = Units.Label(unit),

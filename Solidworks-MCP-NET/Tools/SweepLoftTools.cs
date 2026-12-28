@@ -85,6 +85,15 @@ public sealed class SweepLoftTools(SolidWorksSession sw)
             "Each guide curve must meet every profile: end it exactly on a profile edge or corner.");
     }
 
+    /// <summary>The sketches of a sweep with the role each is named for, after a sweep given a name.</summary>
+    private static List<(object? Sketch, string Role)> Named(Sk path, Sk? profile, List<Sk> guides)
+    {
+        var list = new List<(object? Sketch, string Role)> { ((object)path.Feature, "Path") };   // a helix keeps its name: it is not a default sketch name
+        if (profile is not null) list.Add(((object)profile.Feature, "Profile"));
+        for (int i = 0; i < guides.Count; i++) list.Add(((object)guides[i].Feature, guides.Count == 1 ? "Guide" : $"Guide {i + 1}"));
+        return list;
+    }
+
     private static void CloseSketch(dynamic doc)
     {
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
@@ -107,10 +116,12 @@ public sealed class SweepLoftTools(SolidWorksSession sw)
         [Description("Twist the profile by this many degrees along the path (default 0)")] double twist = 0,
         [Description("Optional: sketches of guide curves that change the profile's size along the path. Each must touch the profile, and the profile must be drawn with constrain=false so its size is free")] List<string>? guide_curves = null,
         [Description("Sweep both ways from a profile in the middle of the path (default false)")] bool both_directions = false,
-        [Description(UnitDoc)] string? unit = null)
+        [Description(UnitDoc)] string? unit = null,
+        [Description("Optional name for the sweep as it shows in the feature tree, e.g. 'Handle'. Its path and profile sketches are then named after it ('Handle Path', 'Handle Profile') if they still have SolidWorks' names. Default: 'Sweep Ø6mm' for a round profile, else SolidWorks' name")] string? name = null)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = PatternTools.Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         CloseSketch(doc);
         bool round = circle_diameter is not null;
         if (round == !string.IsNullOrWhiteSpace(profile))
@@ -161,7 +172,9 @@ public sealed class SweepLoftTools(SolidWorksSession sw)
                 path = pathSk.Name, profile = profileSk?.Name, circle_diameter, twist, both_directions,
                 guide_curves = guides.Count > 0 ? guides.Select(g => g.Name) : null,
                 sketch_definitions = used.ToDictionary(s => s.Name, s => s.Definition),
-            });
+            },
+            wanted, round ? $"{what} Ø{FeatureNames.Len(circle_diameter!.Value, unit)}" : null,
+            Named(pathSk, profileSk, guides));
         // a guided profile is meant to be free in size: the guides define it
         return (msg + DefinitionNote(guides.Count > 0 ? used.Where(s => s != profileSk) : used), data);
     }));
@@ -177,10 +190,12 @@ public sealed class SweepLoftTools(SolidWorksSession sw)
         [Description("The profile sketches' names in order, at least 2, from list_features")] List<string> profiles,
         [Description("Cut material instead of adding it (default false)")] bool cut = false,
         [Description("Optional: sketches of guide curves, each touching every profile")] List<string>? guide_curves = null,
-        [Description("Join the last profile back to the first (at least 3 profiles; default false)")] bool closed = false)
+        [Description("Join the last profile back to the first (at least 3 profiles; default false)")] bool closed = false,
+        [Description("Optional name for the loft as it shows in the feature tree, e.g. 'Nozzle'. Its profile sketches are then named after it ('Nozzle Profile 1', ...) if they still have SolidWorks' names. Default: SolidWorks' name")] string? name = null)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = PatternTools.Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         CloseSketch(doc);
         if (profiles is null || profiles.Count < 2) throw new SwException("profiles needs at least 2 sketch names, in order.");
         if (profiles.Count > 50) throw new SwException("At most 50 profiles.");
@@ -214,7 +229,10 @@ public sealed class SweepLoftTools(SolidWorksSession sw)
             {
                 profiles = sections.Select(s => s.Name), guide_curves = guides.Count > 0 ? guides.Select(g => g.Name) : null, closed,
                 sketch_definitions = used.ToDictionary(s => s.Name, s => s.Definition),
-            });
+            },
+            wanted, null,
+            sections.Select((s, i) => ((object?)s.Feature, $"Profile {i + 1}"))
+                .Concat(guides.Select((g, i) => ((object?)g.Feature, guides.Count == 1 ? "Guide" : $"Guide {i + 1}"))));
         return (msg + DefinitionNote(used), data);
     }));
 }

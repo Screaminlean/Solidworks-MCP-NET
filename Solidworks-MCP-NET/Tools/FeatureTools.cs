@@ -14,7 +14,10 @@ public sealed class FeatureTools(SolidWorksSession sw)
     private const int Blind = 0, ThroughAll = 1, MidPlane = 6;
 
     /// <summary>Exits sketch mode if needed and selects the most recent sketch, ready for a feature command.</summary>
-    internal static string SelectLastSketch(dynamic doc)
+    internal static string SelectLastSketch(dynamic doc) => SelectLastSketch((object)doc, out _);
+
+    /// <summary>As <see cref="SelectLastSketch(dynamic)"/>, and gives the sketch's feature, to name it after the feature built from it.</summary>
+    internal static string SelectLastSketch(dynamic doc, out object? sketchFeature)
     {
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
         doc.ClearSelection2(true);
@@ -23,6 +26,7 @@ public sealed class FeatureTools(SolidWorksSession sw)
         for (dynamic? f = doc.FirstFeature(); f is not null; f = f.GetNextFeature())
             if ((string)f.GetTypeName2() == "ProfileFeature") { last = f.Name; lastFeature = f; }
         if (last is null) throw new SwException("No sketch found in the feature tree.");
+        sketchFeature = (object?)lastFeature;
         string definition = "unknown";
         try { definition = SketchConstraints.StatusName(SketchConstraints.Status(lastFeature!.GetSpecificFeature2())); } catch { /* reported as unknown */ }
         // Mark 0; features use the selection set (profile) directly.
@@ -35,10 +39,12 @@ public sealed class FeatureTools(SolidWorksSession sw)
         => definition == "fully_defined" ? "" : $" Note: the sketch is {definition.Replace('_', ' ')}; use fully_define_sketch before extruding so the part stays editable.";
 
     [McpServerTool(Name = "extrude_sketch"), Description("Extrude the active sketch (Boss-Extrude).")]
-    public string Extrude(double depth = 10, bool both_directions = false, [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    public string Extrude(double depth = 10, bool both_directions = false, [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
-        string definition = SelectLastSketch(doc);
+        string? wanted = FeatureNames.Check(doc, name);
+        string definition = SelectLastSketch((object)doc, out object? sketch);
         double d = Units.Meters(depth, unit);
         dynamic? feat = doc.FeatureManager.FeatureExtrusion2(
             true, false, false,                      // Sd, Flip, Dir
@@ -50,14 +56,19 @@ public sealed class FeatureTools(SolidWorksSession sw)
             true, true, true,                        // Merge, UseFeatScope, UseAutoSelect
             0, 0.0, false);                          // T0, StartOffset, FlipStartOffset
         if (feat is null) throw new SwException("Extrude failed. Is the sketch a closed profile?");
-        return ($"Extruded {depth}{Units.Label(unit)}{(both_directions ? " (mid-plane)" : "")}.{DefinitionNote(definition)}", (object?)new { feature = (string)feat.Name, sketch_definition = definition });
+        var notes = new List<string>();
+        string named = FeatureNames.Apply(doc, feat, wanted, $"Extrude {FeatureNames.Len(depth, unit)}{(both_directions ? " Mid-Plane" : "")}", notes);
+        FeatureNames.NameSketch(doc, sketch, wanted, "Sketch", notes);
+        return ($"Extruded {depth}{Units.Label(unit)}{(both_directions ? " (mid-plane)" : "")}: {named}.{DefinitionNote(definition)}{FeatureNames.Text(notes)}", (object?)new { feature = named, sketch_definition = definition });
     }));
 
     [McpServerTool(Name = "cut_extrude"), Description("Cut extrude to remove material.")]
-    public string Cut(double depth = 10, bool through_all = false, bool both_directions = false, [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    public string Cut(double depth = 10, bool through_all = false, bool both_directions = false, [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
-        string definition = SelectLastSketch(doc);
+        string? wanted = FeatureNames.Check(doc, name);
+        string definition = SelectLastSketch((object)doc, out object? sketch);
         // Through all in both directions is two directions that are each through all: SolidWorks refuses
         // swEndCondThroughAllBoth (9) as a single-direction end condition.
         bool twoWay = through_all && both_directions;
@@ -78,7 +89,13 @@ public sealed class FeatureTools(SolidWorksSession sw)
             false, false, false, false, false, false,
             0, 0.0, false, false);                      // + OptimizeGeometry
         if (feat is null) throw new SwException("Cut failed. Does the sketch overlap existing material?");
-        return ($"Cut created.{DefinitionNote(definition)}", (object?)new { feature = (string)feat.Name, sketch_definition = definition });
+        var notes = new List<string>();
+        string fallback = through_all
+            ? $"Cut Through All{(both_directions ? " Both Ways" : "")}"
+            : $"Cut {FeatureNames.Len(depth, unit)}{(both_directions ? " Mid-Plane" : "")}";
+        string named = FeatureNames.Apply(doc, feat, wanted, fallback, notes);
+        FeatureNames.NameSketch(doc, sketch, wanted, "Sketch", notes);
+        return ($"Cut created: {named}.{DefinitionNote(definition)}{FeatureNames.Text(notes)}", (object?)new { feature = named, sketch_definition = definition });
     }));
 
     [McpServerTool(Name = "select_edge"), Description("Select an edge by a 3D point on it (needed before fillet_edges/chamfer_edges). Set append=true to add to the current selection.")]
@@ -92,29 +109,37 @@ public sealed class FeatureTools(SolidWorksSession sw)
     }));
 
     [McpServerTool(Name = "fillet_edges"), Description("Add fillet to the currently selected edges (use select_edge first).")]
-    public string Fillet(double radius = 2, [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    public string Fillet(double radius = 2, [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
+        string? wanted = FeatureNames.Check(doc, name);
         double r = Units.Meters(radius, unit);
         dynamic? feat = doc.FeatureManager.FeatureFillet3(
             195, r, 0.0, 0.0,        // Options, R1, R2, Rho
             0, 0, 0,                 // Ftyp (simple), OverflowType, ConicRhoType
             null, null, null, null, null, null, null); // Radii, Dist2Arr, RhoArr, SetBackDistances, PointRadiusArray, PointDist2Array, PointRhoArray
         if (feat is null) throw new SwException("Fillet failed. Select edges first with select_edge.");
-        return ($"Fillet {radius}{Units.Label(unit)} added.", (object?)new { feature = (string)feat.Name });
+        var notes = new List<string>();
+        string named = FeatureNames.Apply(doc, feat, wanted, $"Fillet R{FeatureNames.Len(radius, unit)}", notes);
+        return ($"Fillet {radius}{Units.Label(unit)} added: {named}.{FeatureNames.Text(notes)}", (object?)new { feature = named });
     }));
 
     [McpServerTool(Name = "chamfer_edges"), Description("Add angle-distance chamfer to the currently selected edges (use select_edge first). Tangent edges at fillet boundaries may not support a chamfer; select a suitable sharp edge instead.")]
-    public string Chamfer(double distance = 2, double angle = 45, [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    public string Chamfer(double distance = 2, double angle = 45, [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
+        string? wanted = FeatureNames.Check(doc, name);
         if ((int)doc.SelectionManager.GetSelectedObjectCount2(-1) == 0)
             throw new SwException("No selection. Select edges first with select_edge.");
         double dist = Units.Meters(distance, unit);
         // InsertFeatureChamfer(Options, ChamferType, Width, Angle, OtherDist, VertexChamDist1..3); type 1 = angle-distance
         dynamic? feat = doc.FeatureManager.InsertFeatureChamfer(0, 1, dist, angle * Math.PI / 180, dist, 0.0, 0.0, 0.0);
         if (feat is null) throw new SwException("Chamfer failed on the current selection. Ensure the selection contains suitable edges and the distance and angle fit the geometry; tangent edges at fillet boundaries may not be chamferable.");
-        return ($"Chamfer {distance}{Units.Label(unit)} x {angle}° added.", (object?)new { feature = (string)feat.Name });
+        var notes = new List<string>();
+        string named = FeatureNames.Apply(doc, feat, wanted, $"Chamfer {FeatureNames.Len(distance, unit)} x {FeatureNames.Deg(angle)}", notes);
+        return ($"Chamfer {distance}{Units.Label(unit)} x {angle}° added: {named}.{FeatureNames.Text(notes)}", (object?)new { feature = named });
     }));
 
     [McpServerTool(Name = "list_features"), Description("List all features in the model.")]

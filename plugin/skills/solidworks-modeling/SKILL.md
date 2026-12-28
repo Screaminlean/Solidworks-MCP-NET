@@ -16,6 +16,13 @@ Drives SolidWorks 2021 SP4 or newer on the same Windows machine through the `sol
 5. Assign the material if the user names one or the drawing specifies it: `list_materials` (filter, for example "6061") then `set_material` with the exact name. Mass in `get_model_summary` is only meaningful after this.
 6. Confirm the sketches are fully defined (`check_sketches`), verify the geometry (see below), then `save_document` with a full path to keep the result.
 
+## Naming sketches and features
+
+- Name what you build, so the feature tree reads like the part: pass `name` to `create_sketch`, `create_sketch_on_face`, `create_3d_sketch` and to every tool that makes a feature (`extrude_sketch`, `cut_extrude`, `fillet_edges`, `chamfer_edges`, `revolve_sketch`, `sweep`, `loft`, `linear_pattern`, `circular_pattern`, `mirror_features`, `hole_wizard`, `helix`, `create_plane` and the `sheet_metal_*` tools). Say what the feature is for, not how it was made: `Base Plate`, `Mounting Holes`, `Cable Slot`, `Side Wall`.
+- A feature given a name also names the sketch it is built from, if that sketch still has SolidWorks' name: `Vent` absorbs `Vent Sketch`, a sweep `Handle` names `Handle Path` and `Handle Profile`. A sketch you named yourself keeps its name.
+- A name that is already used, or contains `@`, is refused before anything is built. With no name a feature gets one from its values (`Extrude 10mm`, `Cut Through All`, `Fillet R2mm`, `Linear Pattern 4 x 20mm`), made unique with `(2)`, `(3)`; tools without such a name keep SolidWorks' own. These names do not follow later edits, so name the feature when its purpose matters.
+- Use the `feature` (or `sketch`) name from each reply in later calls. Do not assume SolidWorks' default names such as `Boss-Extrude1`.
+
 ## Drawing the profile
 
 - Default: simple base profile, extrude, fillet the edges (rounded corners are Fillet features, not sketch arcs), then holes and slots as a Cut-Extrude from a sketch on the face (`create_sketch_on_face`, then `cut_extrude` with `through_all=true` for through holes). Fillet corners of different radii in separate `select_edge`/`fillet_edges` passes.
@@ -105,7 +112,7 @@ Every sketch should be fully defined: all geometry has relations and driving dim
 - Thickness, bend radius and flange lengths are dimensions: change them with `list_dimensions` and `set_dimensions`.
 ## Changing an existing part
 
-- `list_dimensions` first (optionally `feature=` one feature) to get the names: sketch dimensions are `D1@Sketch1`, feature dimensions such as an extrude depth or fillet radius are `D1@Boss-Extrude1`. Do not guess names.
+- `list_dimensions` first (optionally `feature=` one feature) to get the names: sketch dimensions are `D1@Sketch1`, feature dimensions such as an extrude depth or fillet radius are `D1@` plus the feature's name, such as `D1@Base Plate`. Do not guess names.
 - `set_dimensions` with every related change in one call (for example width and the hole position that depends on it), so the part rebuilds once. Values are lengths in `unit`, or degrees for angles. 0 and sign changes are refused: to move geometry to the other side, change the design instead.
 - If a change breaks a feature, the call fails, names the feature and the error (for example "cut does not intersect the model"), and has already put every value back. Pick values that keep features on the part; do not retry with `revert_on_error=false` unless the user wants the broken state kept.
 - `suppress_features` to take features out (or bring them back with `suppress=false`) without deleting them. Dependents follow; unsuppressing also brings back dependents that were suppressed on their own, so suppress those again if needed.

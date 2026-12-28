@@ -14,7 +14,7 @@ namespace Solidworks_MCP_NET.Tools;
 public sealed class PatternTools(SolidWorksSession sw)
 {
     private const string UnitDoc = "Length unit (mm, cm, m, inch, ft) for spacings and points. Defaults to the current default unit. Angles are always degrees.";
-    private const string FeaturesDoc = "Names of the features to copy, from list_features, e.g. [\"Cut-Extrude1\"]";
+    private const string FeaturesDoc = "Names of the features to copy, from list_features, e.g. [\"Cut 5mm\"]";
     private const string RefDoc = "'Front', 'Top' or 'Right' (a standard plane), the name of a reference plane or axis, " +
         "'edge:x,y,z' (the model edge through that point) or 'face:x,y,z' (the face through that point), in the call's unit. " +
         "Take points from get_geometry; never guess them.";
@@ -177,8 +177,12 @@ public sealed class PatternTools(SolidWorksSession sw)
     /// Creates the feature (selection already made), then checks it. A null result or a feature in error is an
     /// error, after removing what the call added. Otherwise reports the change in volume.
     /// </summary>
+    /// <param name="wanted">The name asked for, already checked with <see cref="FeatureNames.Check"/>; null for none.</param>
+    /// <param name="fallback">The descriptive name to use when none was asked for; null keeps SolidWorks' name.</param>
+    /// <param name="sketches">Sketches the feature was built from, named after it (with their role) when it was given a name.</param>
     internal static (string, object?) Build(object docObj, string what, string? unit, List<string> createdAxes, string hint,
-        string? unknownErrorText, Func<object?> create, object? details)
+        string? unknownErrorText, Func<object?> create, object? details,
+        string? wanted = null, string? fallback = null, IEnumerable<(object? Sketch, string Role)>? sketches = null)
     {
         dynamic doc = docObj;
         var errorsBefore = ModelState.Errors(docObj);
@@ -200,11 +204,15 @@ public sealed class PatternTools(SolidWorksSession sw)
             throw new SwException($"{what} {name} came out in error ({text}){(removed ? ", so it was removed" : "; it could not be removed: delete it, or use rollback_to_checkpoint")}. {hint}{RemoveAxes(docObj, createdAxes)}");
         }
 
+        var notes = new List<string>();
+        name = FeatureNames.Apply(doc, feat, wanted, fallback, notes);
+        foreach (var (sketch, role) in sketches ?? []) FeatureNames.NameSketch(doc, sketch, wanted, role, notes);
+
         var errors = ModelState.NewErrors(errorsBefore, ModelState.Errors(docObj));
         double v1 = ModelState.Volume(docObj);
         double k = Units.Meters(1, unit), k3 = k * k * k;
         bool unchanged = Math.Abs(v1 - v0) < 1e-12;
-        string msg = $"{what}: {name}.";
+        string msg = $"{what}: {name}.{FeatureNames.Text(notes)}";
         if (createdAxes.Count > 0) msg += $" Created reference axis {string.Join(", ", createdAxes)}.";
         if (unchanged) msg += " Note: the part's volume did not change, so the new geometry may lie outside the part or on top of existing geometry; check with get_view.";
         if (errors.Count > 0) msg += $" Features in error: {ModelState.Describe(errors)}.";
@@ -230,10 +238,12 @@ public sealed class PatternTools(SolidWorksSession sw)
         [Description("Cut material instead of adding it (default false)")] bool cut = false,
         [Description("Revolve the other way round (only matters below 360)")] bool reverse = false,
         [Description("Revolve angle/2 to each side of the sketch plane (default false)")] bool both_directions = false,
-        [Description("Optional: the name of a reference axis to revolve around instead of the sketch's centerline")] string? axis = null)
+        [Description("Optional: the name of a reference axis to revolve around instead of the sketch's centerline")] string? axis = null,
+        [Description(FeatureNames.NameDoc)] string? name = null)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (!double.IsFinite(angle) || angle <= 0 || angle > 360) throw new SwException("angle must be more than 0 and at most 360 degrees.");
         // Close the sketch and find it: the axis is checked before anything is selected.
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
@@ -281,7 +291,8 @@ public sealed class PatternTools(SolidWorksSession sw)
                 false, false, 0.0, 0.0,               // OffsetReverse1/2, OffsetDistance1/2
                 0, 0.0, 0.0,                          // ThinType, ThinThickness1/2
                 true, true, true),                    // Merge, UseFeatScope, UseAutoSelect
-            new { angle, both_directions = endType == 6, axis = axisRef?.Description ?? $"centerline {centerline}@{sketch.Name}", sketch = sketch.Name, sketch_definition = definition });
+            new { angle, both_directions = endType == 6, axis = axisRef?.Description ?? $"centerline {centerline}@{sketch.Name}", sketch = sketch.Name, sketch_definition = definition },
+            wanted, $"{what} {FeatureNames.Deg(angle)}", [((object)sketch.Feature, "Sketch")]);
         return (msg + FeatureTools.DefinitionNote(definition), data);
     }));
 
@@ -300,10 +311,12 @@ public sealed class PatternTools(SolidWorksSession sw)
         [Description("Instances along direction 2, including the original (default 1)")] int count2 = 1,
         [Description("Distance between instances along direction 2")] double spacing2 = 0,
         [Description("Reverse direction 2")] bool reverse2 = false,
-        [Description(UnitDoc)] string? unit = null)
+        [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (doc.SketchManager.ActiveSketch is not null) throw new SwException("A sketch is open. Close it with close_sketch first.");
         if (count is < 1 or > 1000 || count2 is < 1 or > 1000) throw new SwException("count and count2 must be between 1 and 1000.");
         if (count2 > 1 && string.IsNullOrWhiteSpace(direction2)) throw new SwException("count2 > 1 needs direction2.");
@@ -338,7 +351,10 @@ public sealed class PatternTools(SolidWorksSession sw)
                 direction1 = new { reference = d1.Description, count, spacing, reverse },
                 direction2 = two ? new { reference = d2!.Description, count = count2, spacing = spacing2, reverse = reverse2 } : null,
                 unit = Units.Label(unit),
-            });
+            },
+            wanted, two
+                ? $"Linear Pattern {count} x {FeatureNames.Len(spacing, unit)} by {count2} x {FeatureNames.Len(spacing2, unit)}"
+                : $"Linear Pattern {count} x {FeatureNames.Len(spacing, unit)}");
     }));
 
     [McpServerTool(Name = "circular_pattern"), Description(
@@ -352,10 +368,12 @@ public sealed class PatternTools(SolidWorksSession sw)
         [Description("Number of instances including the original (2-1000)")] int count,
         [Description("Total angle the instances are spread over, in degrees (default 360)")] double angle = 360,
         [Description("Go round the other way (only matters below 360)")] bool reverse = false,
-        [Description(UnitDoc)] string? unit = null)
+        [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (doc.SketchManager.ActiveSketch is not null) throw new SwException("A sketch is open. Close it with close_sketch first.");
         if (count is < 2 or > 1000) throw new SwException("count must be between 2 and 1000.");
         if (!double.IsFinite(angle) || angle <= 0 || angle > 360) throw new SwException("angle must be more than 0 and at most 360 degrees.");
@@ -379,7 +397,8 @@ public sealed class PatternTools(SolidWorksSession sw)
             {
                 seeds = seeds.Select(f => f.Name), instances = count, axis = a.Description, angle,
                 angle_between = Math.Round(angle >= 360 ? 360.0 / count : angle / (count - 1), 6), reverse,
-            });
+            },
+            wanted, $"Circular Pattern {count} over {FeatureNames.Deg(angle)}");
     }));
 
     [McpServerTool(Name = "mirror_features"), Description(
@@ -389,10 +408,12 @@ public sealed class PatternTools(SolidWorksSession sw)
     public string Mirror(
         [Description(FeaturesDoc)] List<string> features,
         [Description("The mirror plane: 'Front', 'Top', 'Right', a reference plane name, or 'face:x,y,z'")] string plane,
-        [Description(UnitDoc)] string? unit = null)
+        [Description(UnitDoc)] string? unit = null,
+        [Description("Optional name for the mirror as it shows in the feature tree. Default: 'Mirror of <feature>' for one feature, else SolidWorks' name")] string? name = null)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (doc.SketchManager.ActiveSketch is not null) throw new SwException("A sketch is open. Close it with close_sketch first.");
         var seeds = Seeds((object)doc, features);
         var p = Resolve((object)doc, plane, unit, Role.Plane, "plane", []);
@@ -403,6 +424,7 @@ public sealed class PatternTools(SolidWorksSession sw)
         return Build((object)doc, "Mirror", unit, [],
             "Check the plane: the mirrored copy must meet the part.", "the mirrored copy changed nothing: it may lie outside the part",
             () => doc.FeatureManager.InsertMirrorFeature2(false, false, false, false, 0), // MirrorBody, GeometryPattern, Merge, Knit, ScopeOptions
-            new { seeds = seeds.Select(f => f.Name), plane = p.Description });
+            new { seeds = seeds.Select(f => f.Name), plane = p.Description },
+            wanted, seeds.Count == 1 ? $"Mirror of {seeds[0].Name}" : null);
     }));
 }

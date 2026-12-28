@@ -79,6 +79,21 @@ public sealed class SketchTools(SolidWorksSession sw)
         return idx < planes.Count ? planes[idx] : null;
     }
 
+    /// <summary>
+    /// Names the sketch that was just opened, if a name was asked for (already checked with <see cref="FeatureNames.Check"/>).
+    /// Returns the sketch's name; <paramref name="note"/> says so if SolidWorks refused the name.
+    /// </summary>
+    internal static string NameOpenSketch(dynamic doc, string? wanted, out string note)
+    {
+        note = "";
+        dynamic? f = SketchConstraints.LastSketchFeature(doc);
+        if (f is null) return doc.SketchManager.ActiveSketch is { } open ? (string)open.Name : "";
+        var notes = new List<string>();
+        string named = FeatureNames.Apply(doc, f, wanted, null, notes);
+        note = FeatureNames.Text(notes);
+        return named;
+    }
+
     private const string ConstrainDoc = "Add relations and driving dimensions (size, and position from the sketch origin) so the shape is fully defined (default true).";
 
     /// <summary>How well defined the active sketch is, for tool replies.</summary>
@@ -137,9 +152,11 @@ public sealed class SketchTools(SolidWorksSession sw)
     }
 
     [McpServerTool(Name = "create_sketch"), Description("Create a new sketch on a plane: Front, Top, Right, or a plane made with create_plane, by its name. Falls back to the template's first three reference planes (Front, Top, Right order) if the plane names were renamed or localized.")]
-    public string CreateSketch([Description("Front | Top | Right, or the name of another plane (e.g. 'Plane1')")] string plane = "Front") => Reply.Do(() => sw.Run(app =>
+    public string CreateSketch([Description("Front | Top | Right, or the name of another plane (e.g. 'Plane1')")] string plane = "Front",
+        [Description(FeatureNames.SketchNameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         string key = plane.Trim().ToLowerInvariant();
         if (key is "front plane" or "top plane" or "right plane") key = key[..^6];
         if (SketchTools.StandardPlane(doc, key) is null && key is not ("front" or "top" or "right" or ""))
@@ -153,28 +170,32 @@ public sealed class SketchTools(SolidWorksSession sw)
             if (!(bool)f.Feature.Select2(false, 0)) throw new SwException($"Could not select '{f.Name}'.");
             doc.SketchManager.InsertSketch(true);
             if (doc.SketchManager.ActiveSketch is null) throw new SwException($"SolidWorks opened no sketch on '{f.Name}'.");
-            return ($"Sketch opened on {f.Name}.", (object?)null);
+            string onPlane = NameOpenSketch((object)doc, wanted, out string planeNote);
+            return ($"Sketch {onPlane} opened on {f.Name}.{planeNote}", (object?)new { sketch = onPlane });
         }
-        string name = key switch { "top" => "Top Plane", "right" => "Right Plane", _ => "Front Plane" };
+        string planeName = key switch { "top" => "Top Plane", "right" => "Right Plane", _ => "Front Plane" };
         doc.ClearSelection2(true);
-        if (!Select(doc, name, "PLANE"))
+        if (!Select(doc, planeName, "PLANE"))
         {
             // Renamed/localized planes: the default templates always order them Front, Top, Right.
             var planes = new List<string>();
             for (dynamic? f = doc.FirstFeature(); f is not null && planes.Count < 3; f = f.GetNextFeature())
                 if ((string)f.GetTypeName2() == "RefPlane") planes.Add((string)f.Name);
             int idx = key switch { "top" => 1, "right" => 2, _ => 0 };
-            if (idx >= planes.Count || !Select(doc, planes[idx], "PLANE")) throw new SwException($"Could not select '{name}'.");
-            name = planes[idx];
+            if (idx >= planes.Count || !Select(doc, planes[idx], "PLANE")) throw new SwException($"Could not select '{planeName}'.");
+            planeName = planes[idx];
         }
         doc.SketchManager.InsertSketch(true);
-        return ($"Sketch opened on {name}.", (object?)null);
+        string named = NameOpenSketch((object)doc, wanted, out string note);
+        return ($"Sketch {named} opened on {planeName}.{note}", (object?)new { sketch = named });
     }));
 
     [McpServerTool(Name = "create_sketch_on_face"), Description("Create a new sketch on an existing body face, picked by a 3D point on it. Use for cut-extrude on faces instead of reference planes.")]
-    public string CreateSketchOnFace(double x = 0, double y = 0, double z = 0, [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    public string CreateSketchOnFace(double x = 0, double y = 0, double z = 0, [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.SketchNameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = sw.ActiveDoc(app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         doc.ClearSelection2(true);
         if (!SelectEntity(doc, false, Units.Meters(x, unit), Units.Meters(y, unit), Units.Meters(z, unit), false))
             throw new SwException("No face found at that point.");
@@ -185,7 +206,8 @@ public sealed class SketchTools(SolidWorksSession sw)
             doc.ClearSelection2(true);
             throw new SwException("SolidWorks opened no sketch on the face at that point. Sketches need a flat face: pick a point on one.");
         }
-        return ("Sketch opened on face.", (object?)null);
+        string named = NameOpenSketch((object)doc, wanted, out string note);
+        return ($"Sketch {named} opened on face.{note}", (object?)new { sketch = named });
     }));
 
     [McpServerTool(Name = "close_sketch"), Description("Close/exit the active sketch. Call this before extrude if sketch is still open. After edit_sketch, closing rebuilds the features built from the sketch; the reply lists any feature in error.")]

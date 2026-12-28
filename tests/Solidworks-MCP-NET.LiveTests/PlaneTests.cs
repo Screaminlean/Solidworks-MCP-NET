@@ -61,9 +61,9 @@ public class PlaneTests(LiveServer sw)
 
         await sw.Ok("create_sketch", new { plane = "Tilted" });
         await sw.Ok("draw_rectangle", new { x1 = -100, y1 = -100, x2 = 100, y2 = 100 });
-        await sw.Ok("cut_extrude", new { through_all = true });
+        string cut = (await sw.Ok("cut_extrude", new { through_all = true })).GetProperty("feature").GetString()!;
         double first = await sw.Volume();
-        await sw.Ok("edit_extrude", new { feature = "Cut-Extrude1", reverse = true });
+        await sw.Ok("edit_extrude", new { feature = cut, reverse = true });
         double second = await sw.Volume();
 
         // through the top front edge at 30 degrees: a wedge 30 deep, dropping 30 * tan 30 = 17.32 at the back, 40 wide (10392.3)

@@ -148,8 +148,7 @@ public sealed class PlaneTools(SolidWorksSession sw)
         dynamic doc = Part(sw, app);
         if (doc.SketchManager.ActiveSketch is not null) throw new SwException("A sketch is open. Close it with close_sketch first.");
         var feats = ModelState.Features((object)doc);
-        string? newName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-        if (newName is not null && ModelState.Find(feats, newName) is not null) throw new SwException($"A feature named '{newName}' already exists.");
+        string? newName = FeatureNames.Check((object)doc, name);
 
         var refs = new List<(Ref R, int Constraint)>();
         double v1 = 0;

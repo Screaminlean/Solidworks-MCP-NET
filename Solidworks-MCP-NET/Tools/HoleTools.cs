@@ -225,11 +225,13 @@ public sealed class HoleTools(SolidWorksSession sw)
         [Description("Counterbore only: override the counterbore depth")] double? counterbore_depth = null,
         [Description("Countersink only: override the countersink diameter")] double? countersink_diameter = null,
         [Description("Countersink only: override the countersink angle in degrees (e.g. 82 or 90)")] double? countersink_angle = null,
-        [Description("Length unit (mm, cm, m, inch, ft) for positions and depths. Defaults to the current default unit. Angles are degrees.")] string? unit = null)
+        [Description("Length unit (mm, cm, m, inch, ft) for positions and depths. Defaults to the current default unit. Angles are degrees.")] string? unit = null,
+        [Description("Optional name for the hole feature as it shows in the feature tree, e.g. 'Mounting Holes'; its placement sketch is then named after it. Default: SolidWorks' name, such as 'M6 Tapped Hole1'")] string? name = null)
         => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = Part(sw, app);
         if (doc.SketchManager.ActiveSketch is not null) throw new SwException("A sketch is open. Close it with close_sketch first.");
+        string? wanted = FeatureNames.Check((object)doc, name);
         Kind kind = ParseKind(type);
         Standard std = ParseStandard(standard);
         if (string.IsNullOrWhiteSpace(size)) throw new SwException($"size is required, e.g. {std.Examples[kind]}.");
@@ -311,13 +313,13 @@ public sealed class HoleTools(SolidWorksSession sw)
             note = $" The standard thread depth ({Math.Round(was / k0, 4)} {Units.Label(unit)}) is not less than depth, so the thread was cut to {Math.Round(ThreadShare * depthM / k0, 4)} {Units.Label(unit)} (80% of depth); pass thread_depth to choose it.";
         }
 
-        string name = feat.Name;
+        string hole = feat.Name;
         string placement;
         try { placement = Place(app, doc, feat, pts); }
         catch (Exception e)
         {
             bool removed = Delete(doc, feat);
-            throw new SwException($"The hole {name} was created but could not be moved to the positions ({(e is SwException ? e.Message : e.GetType().Name + ": " + e.Message)}){(removed ? "; it was removed" : "; it could not be removed: delete it, or use rollback_to_checkpoint")}.");
+            throw new SwException($"The hole {hole} was created but could not be moved to the positions ({(e is SwException ? e.Message : e.GetType().Name + ": " + e.Message)}){(removed ? "; it was removed" : "; it could not be removed: delete it, or use rollback_to_checkpoint")}.");
         }
 
         int code = 0;
@@ -329,9 +331,12 @@ public sealed class HoleTools(SolidWorksSession sw)
         {
             bool removed = Delete(doc, feat);
             string why = code != 0 ? $"came out in error ({ModelState.ErrorText(code)})" : $"has {count} positions instead of {pts.Count}";
-            throw new SwException($"The hole {name} {why}{(removed ? ", so it was removed" : "; it could not be removed: delete it, or use rollback_to_checkpoint")}. Check that every position is inside the face.");
+            throw new SwException($"The hole {hole} {why}{(removed ? ", so it was removed" : "; it could not be removed: delete it, or use rollback_to_checkpoint")}. Check that every position is inside the face.");
         }
 
+        var notes = new List<string>();
+        hole = FeatureNames.Apply(doc, feat, wanted, null, notes);
+        FeatureNames.NameSketch(doc, (object?)PlacementSketch(feat), wanted, "Placement", notes);
         var errors = ModelState.NewErrors(errorsBefore, ModelState.Errors((object)doc));
         double v1 = ModelState.Volume((object)doc);
         double k = Units.Meters(1, unit), k3 = k * k * k;
@@ -353,7 +358,7 @@ public sealed class HoleTools(SolidWorksSession sw)
             catch { /* not on this hole type */ }
         }
         bool unchanged = Math.Abs(v1 - v0) < 1e-12;
-        string msg = $"Hole Wizard: {name}, {pts.Count} hole(s).{note}";
+        string msg = $"Hole Wizard: {hole}, {pts.Count} hole(s).{note}{FeatureNames.Text(notes)}";
         if (unchanged) msg += " Note: the part's volume did not change; check with get_view.";
         if (placement != "fully_defined") msg += $" The placement sketch is {placement.Replace('_', ' ')}.";
         if (errors.Count > 0) msg += $" Features in error: {ModelState.Describe(errors)}.";
@@ -361,7 +366,7 @@ public sealed class HoleTools(SolidWorksSession sw)
         try { fastener = (string)def.FastenerType; } catch { /* not reported */ }
         return (msg, (object?)new
         {
-            feature = name, holes = pts.Count, type = kind.ToString().ToLowerInvariant(), standard = std.Name, size = sizeName,
+            feature = hole, holes = pts.Count, type = kind.ToString().ToLowerInvariant(), standard = std.Name, size = sizeName,
             fastener_type = fastener, end_condition = blind ? "blind" : "through_all",
             fit = kind is Kind.Clearance or Kind.Counterbore or Kind.Countersink ? Fits[fitCode] : null,
             dimensions = dims, dimension_unit = Units.Label(unit), angle_unit = "deg",

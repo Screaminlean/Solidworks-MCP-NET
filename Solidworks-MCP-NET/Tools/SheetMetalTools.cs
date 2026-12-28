@@ -198,7 +198,8 @@ public sealed partial class SheetMetalTools(SolidWorksSession sw)
         [Description(KDoc)] double? k_factor = null,
         [Description("Put the thickness on the other side of the sketch (default false)")] bool reverse_thickness = false,
         [Description("Extrude an open profile the other way (default false)")] bool reverse_direction = false,
-        [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+        [Description(UnitDoc)] string? unit = null,
+        [Description("Optional name for the base flange as it shows in the feature tree, e.g. 'Bracket Body'; its sketch is then named after it. Default: SolidWorks' name (Base-Flange1)")] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         CheckUnit(unit);
         Positive(thickness, "thickness");
@@ -206,6 +207,7 @@ public sealed partial class SheetMetalTools(SolidWorksSession sw)
         if (depth is double dp) Positive(dp, "depth");
         if (k_factor is double kv && (!double.IsFinite(kv) || kv <= 0 || kv > 1)) throw new SwException("k_factor must be between 0 and 1 (typically 0.3-0.5).");
         dynamic doc = Part(sw, app);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (HasBody((object)doc)) throw new SwException("The part already has a body. sheet_metal_base_flange starts a sheet metal part: use a new part (create_new_part), or sheet_metal_edge_flange to add to this one.");
 
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
@@ -241,9 +243,13 @@ public sealed partial class SheetMetalTools(SolidWorksSession sw)
         }
         double k3 = Math.Pow(Units.Meters(1, unit), 3);
         bool assumed = k_factor is null;
-        return ($"{(string)feat.Name} made from {sk.Name} ({(open ? "open profile, bent flange" : "closed profile, flat plate")}).{KNote(assumed)}", (object?)new
+        var notes = new List<string>();
+        string sketchWas = sk.Name;
+        string named = FeatureNames.Apply(doc, feat, wanted, null, notes);
+        FeatureNames.NameSketch(doc, (object)sk.Feature, wanted, "Sketch", notes);
+        return ($"{named} made from {sketchWas} ({(open ? "open profile, bent flange" : "closed profile, flat plate")}).{KNote(assumed)}{FeatureNames.Text(notes)}", (object?)new
         {
-            feature = (string)feat.Name, sketch = sk.Name, profile = open ? "open" : "closed",
+            feature = named, sketch = (string)((dynamic)sk.Feature).Name, profile = open ? "open" : "closed",
             features = ModelState.Features((object)doc).Where(f => f.Type is "SheetMetal" or "SMBaseFlange" or "FlatPattern").Select(f => f.Name).ToList(),
             sheet_metal = Info((object)doc, unit, assumed),
             volume = Math.Round(ModelState.Volume((object)doc) / k3, 3), volume_unit = $"{Units.Label(unit)}^3",
@@ -266,7 +272,8 @@ public sealed partial class SheetMetalTools(SolidWorksSession sw)
         [Description("outer_virtual_sharp (default) | inner_virtual_sharp | tangent")] string length_measured = "outer_virtual_sharp",
         [Description("Bend the flange to the other side of the sheet (default false)")] bool flip = false,
         [Description("Bend radius for this flange; omit to use the part's")] double? bend_radius = null,
-        [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+        [Description(UnitDoc)] string? unit = null,
+        [Description("Optional name for the flange as it shows in the feature tree, e.g. 'Side Wall'; with several edges the others get 'Side Wall (2)', 'Side Wall (3)'... Default: a name from the values, such as 'Edge Flange 25mm 90°'")] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         CheckUnit(unit);
         Positive(length, "length");
@@ -279,6 +286,7 @@ public sealed partial class SheetMetalTools(SolidWorksSession sw)
 
         dynamic doc = Part(sw, app);
         if (doc.SketchManager.ActiveSketch is not null) throw new SwException("A sketch is open. Close it with close_sketch first.");
+        string? wanted = FeatureNames.Check((object)doc, name);
         dynamic smf = FirstOfType((object)doc, "SheetMetal") ?? throw new SwException("The part is not sheet metal. Start it with sheet_metal_base_flange.");
         dynamic? flat = FirstOfType((object)doc, "FlatPattern");
         if (flat is not null && !Suppressed(flat)) throw new SwException("The part is flattened. Fold it first with sheet_metal_flat_pattern flatten=false.");
@@ -353,10 +361,13 @@ public sealed partial class SheetMetalTools(SolidWorksSession sw)
             foreach (object s in profiles) { try { Delete((object)doc, s); } catch { /* deleted with its feature */ } }
             throw;
         }
-        var names = made.Select(f => (string)((dynamic)f).Name).ToList();
+        // The first flange takes the name as given; the rest, and every default name, are made unique.
+        var notes = new List<string>();
+        string fallback = $"Edge Flange {FeatureNames.Len(length, unit)} {FeatureNames.Deg(angle)}";
+        var names = made.Select((f, i) => FeatureNames.Apply(doc, f, i == 0 ? wanted : null, wanted ?? fallback, notes)).ToList();
         double v1 = ModelState.Volume((object)doc);
         double k3 = Math.Pow(Units.Meters(1, unit), 3);
-        string msg = $"{string.Join(", ", names)}: {found.Count} flange(s), {length}{Units.Label(unit)} at {angle}°.";
+        string msg = $"{string.Join(", ", names)}: {found.Count} flange(s), {length}{Units.Label(unit)} at {angle}°.{FeatureNames.Text(notes)}";
         if (Math.Abs(v1 - v0) < 1e-12) msg += " Note: the volume did not change; check with get_view.";
         return (msg, (object?)new
         {
