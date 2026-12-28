@@ -9,6 +9,7 @@
 ![SolidWorks 2021 SP4+](https://img.shields.io/badge/SolidWorks-2021%20SP4%2B-DA291C)
 
 A C#/.NET MCP server that drives SolidWorks through COM over stdio. Create and inspect parts and assemblies, build sketches and features, and read engineering drawings.
+It is the Solidworks counterpart of [FreeCAD-MCP-NET](https://github.com/Screaminlean/FreeCAD-MCP-NET), with the same tool names, the same workflow and the same naming of features.
 
 **Watch it in action:**
 
