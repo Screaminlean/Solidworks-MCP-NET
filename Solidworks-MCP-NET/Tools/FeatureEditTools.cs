@@ -330,7 +330,7 @@ public sealed class FeatureEditTools(SolidWorksSession sw)
         "the edge, in the part as it is before the feature (pass these points to edit_fillet_edges remove). Use edit_extrude and " +
         "edit_fillet_edges to change them; dimensions (depth, radius) can also be changed with set_dimensions.")]
     public string GetParameters(
-        [Description("Feature name from list_features, e.g. Cut-Extrude1 or Fillet1")] string feature,
+        [Description("Feature name from list_features, e.g. Cut 5mm or Fillet R2mm")] string feature,
         [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
     {
         if (unit is not null && !Units.IsValid(unit)) throw new SwException($"Unknown unit '{unit}'. Use mm, cm, m, inch or ft.");
@@ -349,7 +349,7 @@ public sealed class FeatureEditTools(SolidWorksSession sw)
         "A change that puts any feature into error is undone and the call fails. The reply has the settings before and after and the " +
         "volume change. rollback_to_checkpoint cannot undo this: it only reports it.")]
     public string EditExtrude(
-        [Description("Feature name from list_features, e.g. Boss-Extrude1 or Cut-Extrude1")] string feature,
+        [Description("Feature name from list_features, e.g. Extrude 10mm or Cut Through All")] string feature,
         [Description("Direction 1: blind | through_all | up_to_next | up_to_surface | mid_plane")] string? end_condition = null,
         [Description("Direction 1 depth, for blind or mid_plane (required when switching to them from an end condition without a depth)")] double? depth = null,
         [Description("For up_to_surface: a point 'x,y,z' on the face to end at")] string? up_to_face = null,
@@ -429,7 +429,7 @@ public sealed class FeatureEditTools(SolidWorksSession sw)
         "A change SolidWorks cannot build leaves the feature unchanged; one that puts any feature into error is undone and the call " +
         "fails. Change the radius or distance with set_dimensions. rollback_to_checkpoint cannot undo this: it only reports it.")]
     public string EditFilletEdges(
-        [Description("Feature name from list_features, e.g. Fillet1 or Chamfer1")] string feature,
+        [Description("Feature name from list_features, e.g. Fillet R2mm or Chamfer 2mm x 45°")] string feature,
         [Description("Points 'x,y,z' on edges to add")] List<string>? add = null,
         [Description("Points 'x,y,z' on edges to remove (e.g. from get_feature_parameters)")] List<string>? remove = null,
         [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>

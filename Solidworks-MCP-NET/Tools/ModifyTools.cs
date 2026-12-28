@@ -8,7 +8,7 @@ namespace Solidworks_MCP_NET.Tools;
 /// <summary>A dimension change for set_dimensions.</summary>
 public sealed class DimensionChange
 {
-    [JsonPropertyName("name"), Description("Dimension name from list_dimensions, e.g. D1@Sketch1 or D1@Boss-Extrude1")]
+    [JsonPropertyName("name"), Description("Dimension name from list_dimensions, e.g. D1@Sketch1 or D1@Extrude 10mm")]
     public string Name { get; set; } = "";
 
     [JsonPropertyName("value"), Description("New value: a length in the call's unit, or degrees for an angular dimension")]
@@ -49,10 +49,10 @@ public sealed class ModifyTools(SolidWorksSession sw)
     [McpServerTool(Name = "list_dimensions"), Description(
         "List the dimensions of the active part, or of one feature: name (pass it to set_dimensions), value, kind (linear, horizontal, " +
         "vertical, diameter, radius, angular...), the feature that owns it and whether it is driving. Sketch dimensions belong to the " +
-        "sketch (D1@Sketch1); feature dimensions such as an extrude depth or fillet radius belong to the feature (D1@Boss-Extrude1). " +
+        "sketch (D1@Sketch1); feature dimensions such as an extrude depth or fillet radius belong to the feature (D1@Extrude 10mm). " +
         "Only driving dimensions can be changed.")]
     public string ListDimensions(
-        [Description("Only this feature's dimensions, e.g. Sketch1 or Fillet1. A feature built from a sketch also lists that sketch's dimensions. Omit for all.")] string? feature = null,
+        [Description("Only this feature's dimensions, e.g. Sketch1 or Fillet R2mm. A feature built from a sketch also lists that sketch's dimensions. Omit for all.")] string? feature = null,
         [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
     {
         dynamic doc = EditablePart(sw, app, allowOpenSketch: true);
@@ -186,7 +186,7 @@ public sealed class ModifyTools(SolidWorksSession sw)
         "(suppress those again afterwards). Applies to the active configuration. The reply " +
         "lists every feature whose state changed and any feature that went into error.")]
     public string Suppress(
-        [Description("Feature names, e.g. [\"Fillet1\", \"Cut-Extrude1\"]")] List<string> features,
+        [Description("Feature names, e.g. [\"Fillet R2mm\", \"Cut 5mm\"]")] List<string> features,
         [Description("true to suppress (default), false to unsuppress")] bool suppress = true) => Reply.Do(() => sw.Run(app =>
     {
         if (features is null || features.Count == 0) throw new SwException("Name at least one feature.");
@@ -239,7 +239,7 @@ public sealed class ModifyTools(SolidWorksSession sw)
     }));
 
     [McpServerTool(Name = "edit_sketch"), Description(
-        "Open an existing sketch of the active part for editing (e.g. Sketch2 behind Cut-Extrude1). Then add geometry with draw_* / " +
+        "Open an existing sketch of the active part for editing (e.g. Sketch2 behind Cut 5mm). Then add geometry with draw_* / " +
         "draw_shapes, or change its dimensions with set_dimensions after closing it. Call close_sketch when done: the features built " +
         "from the sketch rebuild and close_sketch reports any that went into error. Take a checkpoint first: rollback_to_checkpoint " +
         "cannot undo geometry added to or removed from an existing sketch.")]

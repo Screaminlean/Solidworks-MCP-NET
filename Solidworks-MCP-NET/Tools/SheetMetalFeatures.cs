@@ -33,7 +33,8 @@ public sealed partial class SheetMetalTools
     /// Builds a sheet metal feature (selection already made) and checks it: null, or any new feature in error, deletes it and
     /// throws. Returns the reply with the volume change and the sheet metal summary.
     /// </summary>
-    private static (string, object?) BuildSheet(object docObj, string what, string hint, string? unit, Func<object?> create, object details)
+    private static (string, object?) BuildSheet(object docObj, string what, string hint, string? unit, Func<object?> create, object details,
+        string? wanted = null, string? fallback = null, object? sketch = null)
     {
         dynamic doc = docObj;
         var errorsBefore = ModelState.Errors(docObj);
@@ -50,9 +51,12 @@ public sealed partial class SheetMetalTools
             Delete(docObj, feat);
             throw new SwException($"The {what} {name} put features into error ({ModelState.Describe(errors)}), so it was removed. {hint}");
         }
+        var notes = new List<string>();
+        name = FeatureNames.Apply(doc, feat, wanted, fallback, notes);
+        FeatureNames.NameSketch(doc, sketch, wanted, "Sketch", notes);
         double v1 = ModelState.Volume(docObj);
         double k3 = Math.Pow(Units.Meters(1, unit), 3);
-        string msg = $"{name} made.";
+        string msg = $"{name} made.{FeatureNames.Text(notes)}";
         if (Math.Abs(v1 - v0) < 1e-12) msg += " Note: the volume did not change; check with get_view.";
         return (msg, (object?)new
         {
@@ -62,6 +66,9 @@ public sealed partial class SheetMetalTools
             sheet_metal = Info(docObj, unit, false),
         });
     }
+
+    /// <summary>"closed" as "Closed", for a feature name.</summary>
+    private static string Title(string word) { string w = word.Trim().ToLowerInvariant(); return w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]; }
 
     /// <summary>The part's bend allowance, for a new feature to use the same K-factor.</summary>
     private static object PartAllowance(dynamic smf) => ComDispatch.Unwrap((object)smf.GetDefinition().GetCustomBendAllowance()) ?? new DispatchWrapper(null);
@@ -188,9 +195,11 @@ public sealed partial class SheetMetalTools
         [Description("teardrop and rolled: inside radius")] double? radius = null,
         [Description("inside (default) | outside")] string position = "inside",
         [Description("Fold to the other side of the sheet (default false)")] bool reverse = false,
-        [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+        [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         CheckUnit(unit);
+        string? wanted = FeatureNames.Clean(name);
         int hemType = HemTypes.TryGetValue(type?.Trim() ?? "", out int ht) ? ht : throw new SwException($"Unknown type '{type}'. Use closed, open, teardrop or rolled.");
         int pos = (position?.Trim().ToLowerInvariant()) switch { "inside" => 0, "outside" => 1, _ => throw new SwException($"Unknown position '{position}'. Use inside or outside.") };
         bool flat = hemType is 0 or 1;
@@ -212,6 +221,7 @@ public sealed partial class SheetMetalTools
         }
         if (edges is null || edges.Count is < 1 or > 20) throw new SwException("Give 1-20 edge points.");
         var (doc, smf) = FoldedSheet(sw, (object)app);
+        FeatureNames.Check((object)doc, wanted);
 
         doc.ClearSelection2(true);
         var named = new List<string>();
@@ -230,17 +240,22 @@ public sealed partial class SheetMetalTools
             unit,
             () => doc.FeatureManager.InsertSheetMetalHem2(hemType, pos, reverse, len, g, ang, rad, 0.0, cba,
                 true, 1, 0, true, 0.5, 0.0005, 0.0005),   // UseDefaultRelief, ReliefType, ReliefTearTypes, UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth
-            new { edges = named, type = type!.Trim().ToLowerInvariant(), length, gap, angle, radius, position = position!.Trim().ToLowerInvariant(), reverse });
+            new { edges = named, type = type!.Trim().ToLowerInvariant(), length, gap, angle, radius, position = position!.Trim().ToLowerInvariant(), reverse },
+            wanted, flat
+                ? $"Hem {Title(type!)} {FeatureNames.Len(length!.Value, unit)}"
+                : $"Hem {Title(type!)} {FeatureNames.Deg(angle!.Value)} R{FeatureNames.Len(radius!.Value, unit)}");
     }));
 
     [McpServerTool(Name = "sheet_metal_tab"), Description(
         "Add a tab to a sheet metal part: a flat piece of sheet, the shape of the most recent sketch, joined to the part. Sketch a " +
         "closed profile on a flat face of the sheet (create_sketch_on_face) that overlaps or touches the sheet's edge, then call this. " +
         "The tab takes the part's thickness and lies in the sheet; edge flanges and hems can be added to it afterwards.")]
-    public string Tab([Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+    public string Tab([Description(UnitDoc)] string? unit = null,
+        [Description("Optional name for the tab as it shows in the feature tree, e.g. 'Mounting Tab'; its sketch is then named after it. Default: SolidWorks' name")] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         CheckUnit(unit);
         var (doc, smf) = FoldedSheet(sw, (object)app, sketchOk: true);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
         var sk = ModelState.Features((object)doc).LastOrDefault(f => f.Type == "ProfileFeature") ?? throw new SwException("No sketch found. Sketch the tab on a face of the sheet first.");
         if (((dynamic)sk.Feature).GetChildren() is object[] { Length: > 0 }) throw new SwException($"{sk.Name} is already used by a feature. Sketch the tab in a new sketch.");
@@ -256,7 +271,7 @@ public sealed partial class SheetMetalTools
             "Sketch the tab on a flat face of the sheet, as a closed profile that touches or overlaps the sheet's outline.", unit,
             () => doc.FeatureManager.InsertSheetMetalBaseFlange2(s.Thickness, false, s.Radius, 0.01, 0.0, false, 0, 0, 0, cba,
                 true, 1, 0.0005, 0.0005, 0.5, true, true, true, true),   // ..., Merge = true
-            new { sketch = sk.Name });
+            new { sketch = sk.Name }, wanted, null, (object)sk.Feature);
     }));
 
     [McpServerTool(Name = "sheet_metal_sketched_bend"), Description(
@@ -270,7 +285,8 @@ public sealed partial class SheetMetalTools
         [Description("bend_centerline (default) | material_inside | material_outside | bend_outside")] string position = "bend_centerline",
         [Description("Bend the other way (default false)")] bool flip = false,
         [Description("Bend radius for this bend; omit to use the part's")] double? bend_radius = null,
-        [Description(UnitDoc)] string? unit = null) => Reply.Do(() => sw.Run(app =>
+        [Description(UnitDoc)] string? unit = null,
+        [Description(FeatureNames.NameDoc)] string? name = null) => Reply.Do(() => sw.Run(app =>
     {
         CheckUnit(unit);
         if (!double.IsFinite(angle) || angle <= 0 || angle >= 180) throw new SwException("angle must be between 0 and 180 degrees.");
@@ -278,6 +294,7 @@ public sealed partial class SheetMetalTools
         int pos = BendPositions.TryGetValue(position?.Trim() ?? "", out int pv) ? pv : throw new SwException($"Unknown position '{position}'. Use bend_centerline, material_inside, material_outside or bend_outside.");
         double[] p = ParsePoint(fixed_face, unit);
         var (doc, smf) = FoldedSheet(sw, (object)app, sketchOk: true);
+        string? wanted = FeatureNames.Check((object)doc, name);
         if (doc.SketchManager.ActiveSketch is not null) doc.SketchManager.InsertSketch(true);
         var sk = ModelState.Features((object)doc).LastOrDefault(f => f.Type == "ProfileFeature") ?? throw new SwException("No sketch found. Sketch the bend line on a face of the sheet first.");
         if (((dynamic)sk.Feature).GetChildren() is object[] { Length: > 0 }) throw new SwException($"{sk.Name} is already used by a feature. Sketch the bend line in a new sketch.");
@@ -326,6 +343,7 @@ public sealed partial class SheetMetalTools
             }
             catch { Delete((object)doc, feat); throw; }
         },
-        new { sketch = sk.Name, bend_lines = lines, fixed_face = at, angle, position = position!.Trim().ToLowerInvariant(), flip });
+        new { sketch = sk.Name, bend_lines = lines, fixed_face = at, angle, position = position!.Trim().ToLowerInvariant(), flip },
+        wanted, $"Sketched Bend {FeatureNames.Deg(angle)}", (object)sk.Feature);
     }));
 }
