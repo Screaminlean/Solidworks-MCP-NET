@@ -167,6 +167,11 @@ The checklist below reflects the current implementation. Future work can be adde
 
 - [ ] More sheet metal: convert a solid body to sheet metal, and miter flanges. Both were probed on SolidWorks 2026 without a working call yet (see Sheet metal under Tools).
 - [ ] Create SolidWorks drawings from a model: drawing views, dimensions and title blocks, and other documentation elements; investigate automated layouts and drawing verification.
+- [ ] Equations: global variables and equations that drive dimensions, listed and changed by name.
+- [ ] Shell, rib, thread and text: hollow a part to a wall thickness, add ribs, cosmetic or modelled threads, and raised or cut text on a face.
+- [ ] Several bodies: combine bodies (add, subtract, common) and split a body by a plane or face.
+- [ ] Motion checks: move a component through the travel its mates leave it, and report collisions and the swept range.
+- [ ] 3D-print checks: report thin walls, overhangs and other problems for printing, and compare the part with an STL to show where they differ.
 - [ ] More assemblies: component patterns, mechanical mates (gear, cam, slot, width), editing a mate's faces or side in place, and exploded views.
 - [ ] Other areas of SolidWorks: surfaces, weldments, mold tools, configurations and design tables.
 
