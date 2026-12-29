@@ -69,6 +69,7 @@
     { "name": "select_edge", "description": "Select an edge by a 3D point on it (before fillet or chamfer)." },
     { "name": "fillet_edges", "description": "Fillet the currently selected edges." },
     { "name": "chamfer_edges", "description": "Angle-distance chamfer on the currently selected edges. Tangent fillet boundaries may not support a chamfer." },
+    { "name": "shell", "description": "Hollow the part to a wall thickness, opening the faces named by a point on each (or closed), with the change in volume." },
     { "name": "list_features", "description": "List all features in the model." },
     { "name": "get_geometry", "description": "Report body bounding box, faces and edges with on-surface points (and the centre and radius of arcs and circles), in model-space coordinates." },
     { "name": "draw_slot", "description": "Draw a slot (two lines and two semicircular ends) by centre, pitch and radius." },

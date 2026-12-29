@@ -17,7 +17,7 @@ It is the Solidworks counterpart of [FreeCAD-MCP-NET](https://github.com/Screami
 
 The server uses MCP over standard input/output and is not tied to Claude. Other MCP clients can use it if they support stdio servers on Windows; the `.mcpb` extension and plugin zip are Claude-specific packages.
 
-**Live-verified against SolidWorks 2026 revision 34.0.0.5070.** The server initialized over stdio and discovered all 79 tools; a temporary part was created and closed without saving; a 100 x 50 x 10 mm rectangle extrusion completed, and `get_model_summary` reported one body, the expected dimensions and volume, and no feature errors. This verifies a representative workflow, not every tool or parameter combination. Key SolidWorks integration findings: the built-in `dynamic` COM binder fails with `TYPE_E_ELEMENTNOTFOUND` on every call, so `Services/ComDispatch.cs` uses `InvokeMember`/IDispatch directly; `FeatureFillet3` requires 14 arguments; `SaveAs` `ExportData` is passed as `DispatchWrapper(null)`.
+**Live-verified against SolidWorks 2026 revision 34.0.0.5070.** The server initialized over stdio and discovered all 80 tools; a temporary part was created and closed without saving; a 100 x 50 x 10 mm rectangle extrusion completed, and `get_model_summary` reported one body, the expected dimensions and volume, and no feature errors. This verifies a representative workflow, not every tool or parameter combination. Key SolidWorks integration findings: the built-in `dynamic` COM binder fails with `TYPE_E_ELEMENTNOTFOUND` on every call, so `Services/ComDispatch.cs` uses `InvokeMember`/IDispatch directly; `FeatureFillet3` requires 14 arguments; `SaveAs` `ExportData` is passed as `DispatchWrapper(null)`.
 
 Note: `select_edge` / `create_sketch_on_face` take model-space points and select the edge or face the point lies on (within 0.5 mm), whatever the view. Templates differ in axis orientation (e.g. a Z-up template makes "Front Plane" extrude along X), so check `list_features`/geometry before choosing points.
 
@@ -134,6 +134,7 @@ The checklist below reflects the current implementation. Future work can be adde
 - [x] Copy features in linear (row or grid) and circular patterns, and mirror features across a plane or a face, with the change in volume reported (`linear_pattern`, `circular_pattern`, `mirror_features`).
 - [x] Add standard holes with the Hole Wizard: drilled, screw clearance, counterbored, countersunk and tapped, in ISO, ANSI Metric or ANSI Inch sizes, at exact positions on a planar face with a fully defined placement sketch (`hole_wizard`).
 - [x] Select edges by model-space point and apply fillets or chamfers (`select_edge`, `fillet_edges`, `chamfer_edges`).
+- [x] Shell a part to a wall thickness, inward or outward, opening the faces named by a point on each, or as a closed hollow body, with the change in volume reported (`shell`).
 - [x] List model features and retrieve body geometry, model summary, and a standard-view image (`list_features`, `get_geometry`, `get_model_summary`, `get_view`).
 - [x] List SolidWorks materials and assign a material to a part (`list_materials`, `set_material`).
 - [x] Modify existing parts: list and change driving dimensions with a rebuild check that reverts a change that breaks a feature, suppress or unsuppress features, and reopen an existing sketch for editing (`list_dimensions`, `set_dimensions`, `suppress_features`, `edit_sketch`).
@@ -168,14 +169,14 @@ The checklist below reflects the current implementation. Future work can be adde
 - [ ] More sheet metal: convert a solid body to sheet metal, and miter flanges. Both were probed on SolidWorks 2026 without a working call yet (see Sheet metal under Tools).
 - [ ] Create SolidWorks drawings from a model: drawing views, dimensions and title blocks, and other documentation elements; investigate automated layouts and drawing verification.
 - [ ] Equations: global variables and equations that drive dimensions, listed and changed by name.
-- [ ] Shell, rib, thread and text: hollow a part to a wall thickness, add ribs, cosmetic or modelled threads, and raised or cut text on a face.
+- [ ] Rib, thread and text: add ribs, cosmetic or modelled threads, and raised or cut text on a face.
 - [ ] Several bodies: combine bodies (add, subtract, common) and split a body by a plane or face.
 - [ ] Motion checks: move a component through the travel its mates leave it, and report collisions and the swept range.
 - [ ] 3D-print checks: report thin walls, overhangs and other problems for printing, and compare the part with an STL to show where they differ.
 - [ ] More assemblies: component patterns, mechanical mates (gear, cam, slot, width), editing a mate's faces or side in place, and exploded views.
 - [ ] Other areas of SolidWorks: surfaces, weldments, mold tools, configurations and design tables.
 
-## Tools (79)
+## Tools (80)
 
 - **Failures are MCP errors.** Tool failures throw `McpException` (via `Reply.Do`), so the reply has `isError: true`. Plain "[ERROR] ..." text would look like a success to the client.
 - **Shape tools.** `draw_slot` (centre, `pitch` = distance between end-arc centres, `radius`, `orientation`), `draw_rounded_rectangle` (`radius`, or `radius_bl/_br/_tr/_tl`) and `draw_shapes` (a list of `{type, ...}` shapes in ONE call, up to 200). The rebuilt Tote Crane plate is one `draw_shapes` call. Shapes are plain lines and arcs drawn with inference off (`AddToDB`).
@@ -260,6 +261,7 @@ All lengths are converted to metres before COM calls. `unit` is optional everywh
 | `select_edge` | `x,y,z,append=false` | nearest edge (`GetClosestPointOn`, `Select4`), else `SelectByID2("", "EDGE", ...)` |
 | `fillet_edges` | `radius=2`, name? | `FeatureFillet3(195, r, 0 x13)` on current selection |
 | `chamfer_edges` | `distance=2, angle=45`, name? | `InsertFeatureChamfer` (8 args) on current selection |
+| `shell` | `thickness, faces?, outward=false, unit`, name? | faces by nearest point (`GetClosestPointOn`), `Select4`; `FeatureManager.InsertFeatureShell(t, outward)`, else the new `Shell` feature from the tree; removed again on an error |
 | `list_features` | - | `FirstFeature` / `GetNextFeature`, `GetTypeName2`, `IsSuppressed` |
 | `list_dimensions` | `feature?, unit` | `GetFirstDisplayDimension` / `GetNextDisplayDimension`, `GetDimension2(0)`: `FullName`, `SystemValue`, `DrivenState`, `ReadOnly`; kind from `IDisplayDimension.Type2`; angles in degrees |
 | `set_dimensions` | `changes` (list of `{name, value}`), `unit, revert_on_error=true` | `IDimension.SetSystemValue3(v, swSetValue_InThisConfiguration)`, `EditRebuild3`, `GetErrorCode` per feature; reverts and re-checks on a new error |
@@ -324,7 +326,7 @@ There are two test projects under `tests/`:
 
 Run on the SolidWorks machine, in order. Fix the first failure before continuing. The live tests above automate part of this list. The rest is still checked by hand.
 
-1. **Starts and lists tools**: `dotnet run`, then confirm the client sees all 79 tools.
+1. **Starts and lists tools**: `dotnet run`, then confirm the client sees all 80 tools.
 2. **`connect_solidworks`**: SolidWorks attaches/launches, returns revision. If `GetTypeFromProgID` returns null, the COM class isn't registered.
 3. **`get_solidworks_info`**: returns an exe path.
 4. **`create_new_part`**: new part opens in isometric view. Check template resolution if it fails.
@@ -348,6 +350,7 @@ Run on the SolidWorks machine, in order. Fix the first failure before continuing
 22. **`create_3d_sketch`, `draw_3d_shapes`, `helix` and splines**: a 3D polyline up z 100, along x 80 and along y 60 with R15 corners is fully defined with 5 dimensions, and a 10 mm round sweep along it adds pi*25*227.12; a polyline with a segment off the axes (0,0,0 to 30,40,50, then up z 70) is fully defined with one fixed point, and a 6 mm sweep adds pi*9*(70.71 + 70); a closed polyline and a 3D spline in one call are fully defined. A helix from an R20 circle on the Top Plane with pitch 10 and 5 turns is 50 high and 630.3 long, and a 4 mm wire along it adds pi*4*630.3 and stands 54 high; height 30 with 3 turns gives pitch 10. A 2D spline through four points is fully defined with 8 dimensions. `draw_shapes` and `fully_define_sketch` in a 3D sketch, a second `create_3d_sketch`, repeated points, `draw_3d_shapes` in a 2D sketch, a helix with all three of pitch, revolutions and height, and a helix from a rectangle are refused.
 23. **Assemblies** with a saved plate (100 x 60 x 10 on the Top Plane, a Ø20 hole through its centre) and pin (Ø20, 40 long): in a new assembly the plate goes in fixed with its origin at the assembly origin, and the pin floats with its origin where it was put (not its box centre). Concentric on the hole and the pin, coincident (anti-aligned) on the plate's top and the pin's bottom stands the pin on the plate at y = 10, still under defined; parallel Front Planes make it fully defined; `check_assembly` reports 2 fully defined components, 3 mates, none in error, no interference, a volume of 69424.78 and a size of 100 x 50 x 60. Concentric with `lock_rotation` plus the coincident mate is fully defined too, and `move_component` on the mated pin says its mates hold it and leaves it in the hole. A distance of 8 from the top puts the pin at y = 18, `edit_mate` to 20 at y = 30, and a coincident mate on top of it is refused as over defining and leaves 2 mates and nothing over defined; removing the distance mate leaves 1, and removing the pin takes its last mate with it. A pin pushed through the solid plate interferes by pi*100*10; moved to the plate's mid thickness and turned 90 degrees about X it lies along Z and interferes by its section's middle strip times 30; it can then be fixed. An assembly of the two saved as a .sldasm goes into another as sub-1 (kind assembly) at z = 100 with the same volume, and its faces are refused (mate it by its planes). With the pin open in its own window and in a saved assembly that is active, `open_document` on the pin reports it already open and makes it the active document, and `open_document` on the assembly makes that active again (issue #17: up to 1.12.0 an already open document stayed in the background). An assembly tool on a part, a missing file, a mate on one component, an unknown type, a face number out of range, a distance mate with no distance, an unknown component and a concentric mate between two flat faces are refused and leave no mate.
 24. **Sketch definition**: on the Front Plane a centerline from the origin up 24 and the closed stepped profile (8,0) (45,0) (45,12) (16,12) (16,24) (8,24) drawn with draw_shapes is fully defined with a 12 and a 24 vertical dimension (no equal relation between the two 12 mm steps), is drawn black while still open, and keeps its 7 segments. Revolved, it takes a counterbore M6 hole through all at 33,12,0 (on the x axis of its placement sketch) whose placement sketch is fully defined, and `check_sketches` and `get_model_summary` list the hole's placement and profile sketches with none under defined.
+25. **`shell`** on a 60 x 40 x 10 block extruded from the Front Plane, 2 mm wall: the top face (0,0,10) removed leaves 60*40*10 - 56*36*8 (volume_change -16128); no faces gives a closed hollow body of 60*40*10 - 56*36*6; outward with the top removed grows the part to 64 x 44 x 12 and keeps 64*44*12 - 60*40*10; the top and front faces both removed keep 60*40*10 - 56*38*8. A thickness of 0, a point off the part, two points on one face, a point with two numbers and a 25 mm wall are refused, with the part left as it was.
 
 ### Known risk areas
 
